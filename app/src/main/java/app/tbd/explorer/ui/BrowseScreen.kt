@@ -169,7 +169,7 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                         torrent = torrent,
                         enabled = !state.busy,
                         onClick = { selected = torrent },
-                        onDownload = { vm.download(torrent) },
+                        onDownload = { vm.download(torrent.id, torrent.title) },
                     )
                 }
                 item {
@@ -215,7 +215,7 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        vm.download(torrent)
+                        vm.download(torrent.id, torrent.title)
                         selected = null
                     }
                 ) { Text("Download .torrent") }

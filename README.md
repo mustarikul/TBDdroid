@@ -9,11 +9,17 @@ browser session, not guessed from an old fixture.
 
 ## How it works
 
-- Native Material 3 UI (Compose)
-- The homepage list is `ajsearch.php` with an empty key and `sortBy=time` — the newest torrents
-- Search, category, sort and freeleech/internal/active all map to the same endpoint
+- Native Material 3 UI (Compose), with cover art, ratings and full detail pages
+- **Movies** tab: the site's own catalogue (`movies.php` / `tv.php`) as a poster wall —
+  Recent / Trending / All, paged — with year, genres, language and IMDb rating
+- Tapping a poster opens the title's page: cover, plot, director/writer/stars, IMDb link,
+  and every torrent listed for it (size, seeders, leechers, completed, FL/INTERNAL, audio)
+- Tapping a torrent opens its own page: info table, the files inside, and the download button
+- **Search** tab: `ajsearch.php` with category, sort and freeleech/internal/active filters
 - Downloads are `download.php?id=N`, the filename comes from `Content-Disposition`
-- "Files" tab shares a `.torrent` to any installed torrent client, or deletes it
+- **Files** tab shares a `.torrent` to any installed torrent client, or deletes it
+- Posters load through the same signed-in session (they sit behind the login), via Coil with
+  the shared cookie jar
 
 ## Sign-in: WebView is the only option
 
@@ -35,6 +41,36 @@ copied around by hand. OkHttp's user agent is `WebSettings.getDefaultUserAgent()
 WebView — required because `cf_clearance` and `tc_uas` are bound to the user agent.
 
 ## Endpoints and parameters (verified)
+
+**Catalogue** — plain pages, no API:
+
+| page | URL |
+| --- | --- |
+| Movies, recent | `GET /movies.php` (then `?page=N`) |
+| Movies, trending | `GET /movies.php?module=trending` |
+| Movies, all | `GET /movies.php?module=top&page=N` |
+| TV, same three | replace `movies.php` with `tv.php` |
+| One title | `GET /movies.php?module=torrents&id=MEDIA_ID` (or `tv.php`) |
+| One torrent | `GET /torrents-details.php?id=TORRENT_ID` |
+
+Markup, as parsed by `Tbd.kt`:
+
+```
+a[href*='module=torrents'] img.pposter          poster (2:3)
+  .chlts .imtt (title) .imtt.mb-5 (year) .mb-5 (genres) .mb-10 (language)
+  .inl-rating[title='IMDb Rating'] .rating-val  rating
+  .hplot[title] (plot)  .hplot (Stars: …)
+
+# title page
+.tposter img.pposter         big cover
+.timdb h5 (title + year) h6 (genres) h6 (language)
+table.movie-torrents-table tbody tr    (movies)
+table.tv-table tbody tr                (TV, grouped by season/episode)
+  each row ends with: size, seeders, leechers, completed — so cells are found by content
+
+# torrent page
+table.torrent-info tr  table.striped tr (files)
+```
 
 **Search** — `POST /ajsearch.php`, form-encoded, `X-Requested-With: XMLHttpRequest`:
 
@@ -87,11 +123,15 @@ Gradle 8.7 instead).
 
 ```
 app/src/main/java/app/tbd/explorer/
-  Tbd.kt            endpoints, verified sort/category values, HTML parser
-  Session.kt        OkHttp + WebView cookie bridge, search, download
-  MainViewModel.kt  UI state and actions
-  MainActivity.kt   Compose root + navigation
-  ui/               Theme, Login (WebView), Browse, Files, Settings
+  Tbd.kt                    endpoints, verified sort/category values, all HTML parsers
+  Session.kt                OkHttp + WebView cookie bridge, catalogue, search, download
+  MainViewModel.kt          UI state and actions
+  MainActivity.kt           Compose root, tabs, back stack
+  ui/Common.kt              poster loader (Coil), badges, notice banner
+  ui/MediaScreen.kt         poster wall for Movies / TV
+  ui/MediaDetailScreen.kt   title page with ratings and its torrents
+  ui/TorrentDetailScreen.kt torrent page with info table and file list
+  ui/                   Theme, Login (WebView), Browse (search), Files, Settings
 ```
 
 ## Known unknowns left

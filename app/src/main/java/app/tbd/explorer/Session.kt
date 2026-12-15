@@ -3,11 +3,13 @@ package app.tbd.explorer
 import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebSettings
+import coil.ImageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.Interceptor
 import okhttp3.MediaType
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -22,30 +24,42 @@ import java.util.zip.GZIPInputStream
 /**
  * Authenticated access to TorrentBD, sharing the WebView cookie store.
  *
- * Sign-in itself cannot happen here: account-login.php runs reCAPTCHA v3 and mints the
- * token in JavaScript, and the site sits behind Cloudflare's browser check. The user
- * signs in inside a WebView; this class then reuses the cookies it left behind
+ * Sign-in cannot happen here: account-login.php runs reCAPTCHA v3 and mints the token in
+ * JavaScript, and the site sits behind Cloudflare's browser check. The user signs in
+ * inside a WebView; this class then reuses the cookies it leaves behind
  * (ts_argon, cf_clearance, tc_uas, user, x_auth, ufp).
  */
 class TbdSession(context: Context) {
 
     private val appContext = context.applicationContext
-    private val userAgent: String = WebSettings.getDefaultUserAgent(appContext)
-
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .cookieJar(WebCookieJar())
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .build()
+    private val client: OkHttpClient = TbdHttp.client(appContext)
 
     fun hasSession(): Boolean = Tbd.hasSessionCookie()
 
     fun signOut() {
-        val cm = CookieManager.getInstance()
-        cm.removeAllCookies(null)
-        cm.flush()
+        val manager = CookieManager.getInstance()
+        manager.removeAllCookies(null)
+        manager.flush()
     }
+
+    // ---------------------------------------------------------------- catalogue
+
+    suspend fun media(kind: Tbd.MediaKind, module: Tbd.MediaModule, page: Int): MediaPage {
+        val html = getHtml(Tbd.mediaUrl(kind, module, page))
+        return TbdParser.parseMediaList(html, kind, page)
+    }
+
+    suspend fun mediaDetail(kind: Tbd.MediaKind, id: String): MediaDetail {
+        val html = getHtml(Tbd.mediaDetailUrl(kind, id))
+        return TbdParser.parseMediaDetail(html, kind, id)
+    }
+
+    suspend fun torrentDetail(id: String): TorrentDetail {
+        val html = getHtml(Tbd.torrentDetailUrl(id))
+        return TbdParser.parseTorrentDetail(html, id)
+    }
+
+    // ---------------------------------------------------------------- search
 
     suspend fun search(
         query: String,
@@ -73,12 +87,13 @@ class TbdSession(context: Context) {
         return TbdParser.parseSearch(html, page)
     }
 
+    // ---------------------------------------------------------------- download
+
     /** Fetches the .torrent file only. Never touches swarm traffic. */
     suspend fun download(id: String, title: String): File = withContext(Dispatchers.IO) {
         val request = Request.Builder()
-            .url("${Tbd.BASE}/download.php?id=$id")
-            .header("User-Agent", userAgent)
-            .header("Referer", "${Tbd.BASE}/torrents-details.php?id=$id")
+            .url(Tbd.downloadUrl(id))
+            .header("Referer", Tbd.torrentDetailUrl(id))
             .build()
 
         client.newCall(request).execute().use { response ->
@@ -107,6 +122,24 @@ class TbdSession(context: Context) {
         }
     }
 
+    // ---------------------------------------------------------------- transport
+
+    private suspend fun getHtml(url: String): String = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Referer", Tbd.BASE + "/")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            val body = response.body?.string().orEmpty()
+            checkUsable(body)
+            body
+        }
+    }
+
     private suspend fun postForm(
         path: String,
         fields: List<Pair<String, String>>,
@@ -115,7 +148,6 @@ class TbdSession(context: Context) {
         val form = fields.joinToString("&") { (key, value) -> encode(key) + "=" + encode(value) }
         val request = Request.Builder()
             .url(Tbd.BASE + path)
-            .header("User-Agent", userAgent)
             .header("Accept", "*/*")
             .header("Accept-Language", "en-US,en;q=0.9")
             .header("X-Requested-With", "XMLHttpRequest")
@@ -127,10 +159,17 @@ class TbdSession(context: Context) {
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val body = response.body?.string().orEmpty()
-            if (body.isBlank()) {
-                throw IOException("The site returned an empty answer. Session may have expired.")
-            }
+            checkUsable(body)
             body
+        }
+    }
+
+    private fun checkUsable(body: String) {
+        if (body.isBlank()) {
+            throw IOException("The site returned an empty answer. Session may have expired.")
+        }
+        if (body.contains("<title>Just a moment", ignoreCase = true)) {
+            throw IOException("Cloudflare wants a browser check. Reopen the sign-in page.")
         }
     }
 
@@ -141,8 +180,50 @@ class TbdSession(context: Context) {
     }
 }
 
+/** One HTTP client for pages, downloads and images, all using the WebView's cookies. */
+object TbdHttp {
+
+    fun client(context: Context): OkHttpClient {
+        val userAgent = WebSettings.getDefaultUserAgent(context)
+        return OkHttpClient.Builder()
+            .cookieJar(WebCookieJar())
+            .addInterceptor(Interceptor { chain ->
+                val request = chain.request()
+                if (request.header("User-Agent") == null) {
+                    chain.proceed(request.newBuilder().header("User-Agent", userAgent).build())
+                } else {
+                    chain.proceed(request)
+                }
+            })
+            .connectTimeout(25, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+}
+
+/** Coil loader that reuses the signed-in session, so posters behind the login load. */
+object TbdImages {
+
+    @Volatile
+    private var cached: ImageLoader? = null
+
+    fun loader(context: Context): ImageLoader {
+        cached?.let { return it }
+        synchronized(this) {
+            cached?.let { return it }
+            val created = ImageLoader.Builder(context.applicationContext)
+                .callFactory(TbdHttp.client(context.applicationContext))
+                .crossfade(true)
+                .build()
+            cached = created
+            return created
+        }
+    }
+}
+
 /** Bridges OkHttp's cookie handling onto the WebView cookie store. */
-private class WebCookieJar : CookieJar {
+internal class WebCookieJar : CookieJar {
     private val manager = CookieManager.getInstance()
 
     override fun loadForRequest(url: HttpUrl): List<Cookie> {
