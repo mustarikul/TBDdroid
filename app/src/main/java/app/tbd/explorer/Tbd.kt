@@ -258,6 +258,7 @@ object TbdParser {
     fun parseMediaList(html: String, kind: Tbd.MediaKind, page: Int): MediaPage {
         val doc = Jsoup.parse(html)
         val items = doc.select("a[href*='module=torrents']")
+            .toList()
             .filter { it.selectFirst("img.pposter") != null }
             .mapNotNull { parseMediaCard(it, kind) }
 
@@ -285,7 +286,7 @@ object TbdParser {
             ?.value
             .orEmpty()
 
-        val flat = box.children().filter {
+        val flat = box.children().toList().filter {
             val cls = it.className().trim()
             cls == "mb-5" || cls == "mb-10"
         }
@@ -388,7 +389,7 @@ object TbdParser {
      * cells are located by content instead of by index.
      */
     private fun parseMediaTorrent(row: Element): MediaTorrent? {
-        val cells = row.children().filter { it.tagName() == "td" }
+        val cells = row.children().toList().filter { it.tagName() == "td" }
         if (cells.size < 6) return null
 
         val nameLink = row.selectFirst("a[href*='torrents-details']") ?: return null
@@ -452,7 +453,7 @@ object TbdParser {
         }
 
         val files = doc.select("table.striped tr").drop(1).mapNotNull { row ->
-            val cells = row.children().filter { it.tagName() == "td" }
+            val cells = row.children().toList().filter { it.tagName() == "td" }
             if (cells.size < 2) {
                 null
             } else {
