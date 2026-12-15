@@ -5,31 +5,36 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import java.io.File
 
-/** Everything we know about the site's endpoints lives here. */
+/** Endpoints and constants verified against the live site. */
 object Tbd {
     const val BASE = "https://www.torrentbd.net"
-    const val LOGIN_PAGE = "$BASE/login.php"
-
-    /** Form fields accepted by /ajtakelogin.php (phase 1 = id+pass, phase 2 = otp). */
-    const val AJAX_LOGIN = "/ajtakelogin.php"
+    const val LOGIN_PAGE = "$BASE/account-login.php"
     const val AJAX_SEARCH = "/ajsearch.php"
 
-    /** Categories are the values of searchParams[torrentcats][] on the site. */
+    /** Required by ajsearch.php; without it the endpoint answers 200 with an empty body. */
+    const val SPECIAL_FILTER = "all_torrent"
+
+    /** Values of searchParams[torrentcats][] as the site's own checkboxes use them. */
     val CATEGORIES = listOf(
         "" to "All",
         "Movies" to "Movies",
         "TV" to "TV",
-        "Music" to "Music",
         "Games" to "Games",
+        "Music" to "Music",
         "Anime" to "Anime",
-        "65" to "Software",
+        "E-books" to "E-books",
+        "Tutorials" to "Tutorials",
     )
 
+    /** Values of searchParams[sortBy] from select[name=kuddus_sort_filter]. */
     val SORTS = listOf(
+        "time" to "Newest",
         "seeders" to "Seeders",
-        "added" to "Newest",
         "leechers" to "Leechers",
-        "size" to "Size",
+        "completed" to "Completed",
+        "size_d" to "Largest",
+        "size_a" to "Smallest",
+        "last_activity" to "Last active",
     )
 
     fun hasSessionCookie(): Boolean {
@@ -49,14 +54,15 @@ object Tbd {
         return i < bytes.size && bytes[i] == 'd'.code.toByte()
     }
 
+    /** Turns a Content-Disposition name (or a title) into something safe on FAT/exFAT. */
     fun fileName(title: String, id: String): String {
         val clean = title
-            .replace(Regex("[^A-Za-z0-9]+"), " ")
+            .replace(Regex("[\\\\/:*?\"<>|]+"), " ")
+            .replace(Regex("\\s+"), " ")
             .trim()
-            .replace(' ', '_')
-            .take(80)
-            .ifBlank { "torrent" }
-        return "${clean}-$id.torrent"
+            .take(120)
+            .ifBlank { "torrent-$id" }
+        return if (clean.endsWith(".torrent", ignoreCase = true)) clean else "$clean.torrent"
     }
 }
 
@@ -88,12 +94,9 @@ data class DownloadItem(
 )
 
 /**
- * The search endpoint returns an HTML table (same markup the old qBittorrent plugin parsed).
- * Row shape:
- *   td > img.cat-pic-img[title="Movies: 1080p Blu-Ray"]
- *   td > a.ttorr-title[href="torrents-details.php?id=.."]
- *      > div[title="File Size"], div.uploaded-by, div[title="Seeders online"], div[title="Leechers"]
- *   td > a[href="download.php?id=.."]
+ * Parses the HTML table returned by /ajsearch.php. Selectors confirmed against live
+ * markup: a.ttorr-title, div[title='File Size'], div[title='Seeders online'],
+ * div[title='Leechers'], div[title='Total completed'], a[href^='download.php'].
  */
 object TbdParser {
 
@@ -104,8 +107,7 @@ object TbdParser {
             ?.let { Regex("\\d[\\d,]*").find(it)?.value?.replace(",", "")?.toIntOrNull() }
 
         val rows = doc.select("table.kuddus-torrents-table tr")
-
-        val items = rows.mapNotNull { row -> parseRow(row) }.filter { it.id.isNotEmpty() }
+        val items = rows.mapNotNull { parseRow(it) }.filter { it.id.isNotEmpty() }
 
         val hasNext = doc.select(".aj-paginator[data-paginate-to]")
             .mapNotNull { it.attr("data-paginate-to").toIntOrNull() }
@@ -135,7 +137,7 @@ object TbdParser {
         val added = uploaderBlock?.selectFirst("span[title]")?.attr("title").orEmpty()
 
         val freeleech = row.select("img").any {
-            it.attr("title").startsWith("FreeLeech") || it.attr("src").contains("free")
+            it.attr("title").startsWith("FreeLeech") || it.attr("src").contains("free.gif")
         }
 
         return Torrent(

@@ -1,5 +1,6 @@
 package app.tbd.explorer.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,6 +33,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +50,8 @@ import app.tbd.explorer.UiState
 
 @Composable
 fun BrowseScreen(state: UiState, vm: MainViewModel) {
+    var selected by remember { mutableStateOf<Torrent?>(null) }
+
     Column(Modifier.fillMaxSize()) {
 
         OutlinedTextField(
@@ -119,7 +127,7 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
 
         MessageBanner(state.error, state.info, vm::dismissMessage)
 
-        if (state.items.isEmpty()) {
+            if (state.items.isEmpty()) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(32.dp),
                 verticalArrangement = Arrangement.Center,
@@ -127,7 +135,7 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
             ) {
                 Text(
                     if (state.searched) "Nothing found. Try a different search or filter."
-                    else "Search, or tap search with an empty box to see the newest torrents.",
+                    else "Loading the newest torrents…",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -157,7 +165,12 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(state.items) { torrent ->
-                    TorrentCard(torrent = torrent, enabled = !state.busy, onDownload = { vm.download(torrent) })
+                    TorrentCard(
+                        torrent = torrent,
+                        enabled = !state.busy,
+                        onClick = { selected = torrent },
+                        onDownload = { vm.download(torrent) },
+                    )
                 }
                 item {
                     Row(
@@ -165,7 +178,7 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextButton(onClick = vm::previousPage, enabled = state.page > 1 && !state.busy) {
+                        TextButton(onClick = vm::jumpToFirstPage, enabled = state.page > 1 && !state.busy) {
                             Text("First page")
                         }
                         Spacer(Modifier.width(12.dp))
@@ -179,12 +192,67 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
             }
         }
     }
+
+    selected?.let { torrent ->
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            title = {
+                Text(torrent.title, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    DetailLine("Category", torrent.category)
+                    DetailLine("Size", torrent.size)
+                    DetailLine("Seeders", torrent.seeders.toString())
+                    DetailLine("Leechers", torrent.leechers.toString())
+                    DetailLine("Completed", torrent.completed.toString())
+                    DetailLine("Uploader", torrent.uploader)
+                    DetailLine("Added", torrent.added)
+                    DetailLine("Torrent ID", torrent.id)
+                    if (torrent.freeleech) DetailLine("Promo", "Freeleech")
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        vm.download(torrent)
+                        selected = null
+                    }
+                ) { Text("Download .torrent") }
+            },
+            dismissButton = {
+                TextButton(onClick = { selected = null }) { Text("Close") }
+            },
+        )
+    }
 }
 
 @Composable
-private fun TorrentCard(torrent: Torrent, enabled: Boolean, onDownload: () -> Unit) {
+private fun DetailLine(label: String, value: String) {
+    if (value.isBlank()) return
+    Row {
+        Text(
+            label,
+            Modifier.width(96.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(value, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun TorrentCard(
+    torrent: Torrent,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    onDownload: () -> Unit,
+) {
     Card(colors = CardDefaults.cardColors()) {
-        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
+        Row(
+            modifier = Modifier.clickable(onClick = onClick).padding(12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
             Column(Modifier.weight(1f)) {
                 Text(
                     text = torrent.title,

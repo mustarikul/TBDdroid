@@ -40,12 +40,33 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Signed in. The app keeps only the site's session cookies; your password " +
-                        "was never written to disk.",
+                        "was typed on the site's own login page, never here.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "TorrentBD binds the session to your IP by default (_bind_ip), so switching " +
+                        "between Wi-Fi and mobile data will ask you to sign in again.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(onClick = vm::signOut) { Text("Sign out and clear cookies") }
+            }
+        }
+
+        Card {
+            Column(Modifier.padding(16.dp)) {
+                Text("Keep your torrents private", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Every .torrent file the site gives you carries your personal passkey in its " +
+                        "announce URL. Sharing one hands over your account. Use the Files tab to " +
+                        "send one to your torrent client, not to people.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 

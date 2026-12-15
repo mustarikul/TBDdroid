@@ -12,16 +12,13 @@ import java.io.File
 data class UiState(
     val checking: Boolean = true,
     val signedIn: Boolean = false,
+    val showAuth: Boolean = false,
     val busy: Boolean = false,
     val error: String? = null,
     val info: String? = null,
-    val otpNeeded: Boolean = false,
-    val username: String = "",
-    val password: String = "",
-    val otp: String = "",
     val query: String = "",
     val category: String = "",
-    val sort: String = "seeders",
+    val sort: String = "time",
     val freeleechOnly: Boolean = false,
     val internalOnly: Boolean = false,
     val activeOnly: Boolean = false,
@@ -42,108 +39,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     init {
+        refreshDownloads()
         if (session.hasSession()) {
             state = state.copy(signedIn = true, checking = false)
             search(reset = true)
         } else {
-            state = state.copy(checking = false)
+            state = state.copy(checking = false, showAuth = true)
         }
-        refreshDownloads()
     }
 
     // ---------- auth ----------
 
-    fun setUsername(value: String) {
-        state = state.copy(username = value, error = null)
-    }
-
-    fun setPassword(value: String) {
-        state = state.copy(password = value, error = null)
-    }
-
-    fun setOtp(value: String) {
-        state = state.copy(otp = value, error = null)
-    }
-
-    fun signIn() {
-        val username = state.username.trim()
-        val password = state.password
-        if (username.isEmpty() || password.isEmpty()) {
-            state = state.copy(error = "Enter both your ID and password.")
-            return
-        }
-        state = state.copy(busy = true, error = null, info = null)
-        viewModelScope.launch {
-            val result = runCatching { session.login(username, password) }
-                .getOrElse { LoginResult.Failed(it.message ?: "Network error") }
-            handleLogin(result)
-        }
-    }
-
-    fun submitOtp() {
-        val code = state.otp.trim()
-        if (code.isEmpty()) {
-            state = state.copy(error = "Enter the code from your email.")
-            return
-        }
-        state = state.copy(busy = true, error = null, info = null)
-        viewModelScope.launch {
-            val result = runCatching { session.login(state.username.trim(), state.password, code, 2) }
-                .getOrElse { LoginResult.Failed(it.message ?: "Network error") }
-            handleLogin(result)
-        }
-    }
-
-    /** Called after the WebView fallback has established a session. */
+    /** Called by the login WebView once the site has set its session cookies. */
     fun onWebSignedIn() {
         if (!session.hasSession()) {
-            state = state.copy(error = "No session found yet. Finish signing in first.")
+            state = state.copy(error = "No session yet — finish signing in on the page.")
             return
         }
-        state = state.copy(
-            signedIn = true,
-            otpNeeded = false,
-            password = "",
-            error = null,
-            info = null,
-        )
+        state = state.copy(showAuth = false, error = null, info = null)
         search(reset = true)
     }
 
-    private fun handleLogin(result: LoginResult) {
-        when (result) {
-            is LoginResult.Success -> {
-                state = state.copy(
-                    signedIn = true,
-                    busy = false,
-                    otpNeeded = false,
-                    password = "",
-                    otp = "",
-                    error = null,
-                    info = null,
-                )
-                search(reset = true)
-            }
+    fun openAuth() {
+        state = state.copy(showAuth = true, error = null)
+    }
 
-            is LoginResult.NeedsOtp -> state = state.copy(
-                busy = false,
-                otpNeeded = true,
-                info = result.message.ifBlank { "Enter the code sent to your email." },
-            )
-
-            is LoginResult.Failed -> state = state.copy(busy = false, error = result.message)
-
-            is LoginResult.Blocked -> state = state.copy(
-                busy = false,
-                error = result.message,
-            )
-        }
+    fun closeAuth() {
+        if (session.hasSession()) onWebSignedIn()
+        else state = state.copy(showAuth = false)
     }
 
     fun signOut() {
         viewModelScope.launch {
             session.signOut()
-            state = UiState(checking = false)
+            state = UiState(checking = false, showAuth = true)
             refreshDownloads()
         }
     }
@@ -188,8 +117,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (state.busy) return
         val page = if (reset) 1 else state.page + 1
         state = state.copy(busy = true, error = null, info = null)
+
         viewModelScope.launch {
-            val result = runCatching {
+            runCatching {
                 session.search(
                     query = state.query,
                     page = page,
@@ -199,21 +129,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     internalOnly = state.internalOnly,
                     activeOnly = state.activeOnly,
                 )
-            }
-            result.onSuccess { resultPage ->
+            }.onSuccess { result ->
                 state = state.copy(
                     busy = false,
-                    items = if (reset) resultPage.items else state.items + resultPage.items,
-                    total = resultPage.total,
+                    signedIn = true,
+                    showAuth = false,
+                    items = if (reset) result.items else state.items + result.items,
+                    total = result.total,
                     page = page,
-                    hasNext = resultPage.hasNext,
+                    hasNext = result.hasNext,
                     searched = true,
                 )
             }.onFailure { error ->
-                state = state.copy(
-                    busy = false,
-                    error = error.message ?: "Search failed",
-                )
+                val message = error.message ?: "Request failed"
+                if (message.contains("HTTP 403") || message.contains("empty answer")) {
+                    state = state.copy(
+                        busy = false,
+                        signedIn = false,
+                        showAuth = true,
+                        error = "Your session expired. Sign in again.",
+                    )
+                } else {
+                    state = state.copy(busy = false, error = message)
+                }
             }
         }
     }
@@ -222,12 +160,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (state.hasNext) search(reset = false)
     }
 
-    fun previousPage() {
-        if (state.page > 1) {
-            // The endpoint only goes forward, so re-run from page 1 and keep the last page.
-            state = state.copy(page = 1)
-            search(reset = true)
-        }
+    fun jumpToFirstPage() {
+        if (state.page > 1) search(reset = true)
     }
 
     // ---------- downloads ----------

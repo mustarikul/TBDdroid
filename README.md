@@ -1,103 +1,110 @@
 # TBD Explorer
 
-An unofficial, personal Android client for the browsing side of TorrentBD: search, filter,
-paginate, and download **only** the `.torrent` file. No client-side swarm, no seeding, no
-content downloads, no scraping of the tracker's internals beyond the two endpoints a browser
-already uses.
+An unofficial, personal Android client for the browsing side of TorrentBD: newest torrents,
+search, filters, paging, and downloading **only** the `.torrent` file. No swarm, no seeding,
+no content downloads.
 
-## What it does
+Everything below was verified against the live site on 2026-12-15 through an authenticated
+browser session, not guessed from an old fixture.
 
-- Native Material 3 UI (Compose) — no site wrapper
-- Sign in with ID + password, plus the email verification code step
-- Search by keyword, category, sort (seeders / newest / leechers / size)
-- Filters: freeleech, internal, active
-- Paginated result list with size, seeds/leech/completed, uploader, age
-- One-tap `.torrent` download into app storage
-- "Files" tab: share a torrent to any installed torrent client, or delete it
-- Session lives in cookies only; the password is never persisted
+## How it works
 
-## What it does not do
+- Native Material 3 UI (Compose)
+- The homepage list is `ajsearch.php` with an empty key and `sortBy=time` — the newest torrents
+- Search, category, sort and freeleech/internal/active all map to the same endpoint
+- Downloads are `download.php?id=N`, the filename comes from `Content-Disposition`
+- "Files" tab shares a `.torrent` to any installed torrent client, or deletes it
 
-- No password stored anywhere
-- No access to your email; the verification code is typed in by you
-- No magnet links, no tracker announces, no downloading of media
-- No bypassing of Cloudflare, captcha, or any access control
+## Sign-in: WebView is the only option
 
-## The one hard constraint: Cloudflare
+The login form at `account-login.php` is protected by **reCAPTCHA v3**:
 
-`torrentbd.net` sits behind Cloudflare's browser check. A plain HTTP request gets
-`403 "Just a moment..."`, so OkHttp cannot sign in until a real WebView has solved that
-challenge. The app therefore shares Android's WebView cookie store with OkHttp:
+```js
+grecaptcha.execute(recaptchaToken, {action: 'auth_login'})
+  .then(token => $('#recaptcha_token').val(token))
+```
 
-1. Try the native form. It works if the app already holds a `cf_clearance` cookie.
-2. If the site replies with a challenge page, the login screen offers
-   **"Sign in through the site instead"** — a WebView opens the real login page once.
-3. When the session cookie (`x_auth`) appears, the dialog closes and the native UI takes over
-   using those cookies. Every later request reuses them.
+The token is minted by Google's JavaScript at submit time and validated server-side. No native
+HTTP client can produce one, and the site also sits behind Cloudflare's browser check. So the
+app opens the site's own login page in a WebView, the user signs in there (password, 2FA
+`otp` / email `av_otp`, captcha), and the app simply watches for the session cookie.
 
-Because the cookie jar is `android.webkit.CookieManager`, `cf_clearance` bound to the WebView's
-IP and user-agent stays valid for OkHttp too. That is why the app sets OkHttp's user agent from
-`WebSettings.getDefaultUserAgent()`.
+Cookies the app then reuses: `ts_argon`, `cf_clearance`, `tc_uas`, `user`, `x_auth`, `ufp`.
+They live in `android.webkit.CookieManager`, which is also OkHttp's cookie jar, so nothing is
+copied around by hand. OkHttp's user agent is `WebSettings.getDefaultUserAgent()`, matching the
+WebView — required because `cf_clearance` and `tc_uas` are bound to the user agent.
 
-## Endpoints used
+## Endpoints and parameters (verified)
 
-| Purpose | Request |
+**Search** — `POST /ajsearch.php`, form-encoded, `X-Requested-With: XMLHttpRequest`:
+
+| field | value |
 | --- | --- |
-| Sign in | `POST /ajtakelogin.php` with `username, password, auth_login, recaptcha_token, otp, login_phase, _remember, extra` → JSON `{success, mfa, message}` |
-| Email code | same endpoint, `login_phase=2`, `otp=<code>` |
-| Search | `POST /ajsearch.php` with `page, kuddus_searchtype=torrents, kuddus_searchkey, searchParams[sortBy], searchParams[torrentcats][], searchParams[tertiary_filters][]` → HTML table |
-| Torrent file | `GET /download.php?id=<id>` (cookie-authenticated, may be gzip) |
+| `page` | 1-based page number |
+| `kuddus_searchtype` | `torrents` |
+| `kuddus_searchkey` | search term, empty for the full list |
+| `searchParams[sortBy]` | `time`, `seeders`, `leechers`, `completed`, `size_d`, `size_a`, `last_activity` |
+| `searchParams[special_filters]` | **`all_torrent` — required; without it the endpoint returns 200 with an empty body** |
+| `searchParams[secondary_filters_extended]` | empty |
+| `searchParams[torrentcats][]` | `Movies`, `TV`, `Games`, `Music`, `Anime`, `E-books`, `Tutorials`, or numeric subcategory ids |
+| `searchParams[tertiary_filters][]` | `freeleech`, `internal`, `active` |
 
-Parser lives in `Tbd.kt` and reads the same markup the long-standing qBittorrent search plugin
-parses: `table.kuddus-torrents-table`, `a.ttorr-title`, `div[title='File Size']`,
-`div[title='Seeders online']`, `a[href^=download.php]`.
+The response is an HTML fragment (no JSON API exists — `/api/` is an nginx 404). Markup, as
+parsed by `Tbd.kt`:
 
-## Build it (no Android SDK needed locally)
+```
+table.kuddus-torrents-table tr
+  td > img.cat-pic-img[title="Movies: WEB-DL"]
+  td > a.ttorr-title[href="torrents-details.php?id=.."]
+     > div[title="File Size"]  div.uploaded-by  div[title="Seeders online"]  …
+  td > a[href="download.php?id=.."]
+.kuddus-results-counter            → total
+.aj-paginator[data-paginate-to]    → paging
+```
 
-1. Create an empty GitHub repo.
-2. Upload everything in this folder (the GitHub web UI's "upload files" is enough — `git`
-   is not installed on this machine).
-3. The included workflow runs on every push: **Actions → android → latest run → Artifacts →
-   `tbd-explorer-debug`**.
-4. Unzip, copy the APK to the phone, install (allow "install unknown apps").
-5. Sign in.
+**Download** — `GET /download.php?id=N` returns `application/x-bittorrent` with
+`Content-Disposition: attachment; filename="[TorrentBD]….torrent"`. May be gzipped.
 
-Locally with Android Studio: open the folder, let it generate the Gradle wrapper, press Run.
-The wrapper JAR is intentionally not committed; CI uses a pinned Gradle 8.7 instead.
+**Important:** that file contains your personal passkey in its announce URL
+(`d8:announce71:https://tracker.torrentbd.net/004088f2…`). Anyone who gets the file gets your
+account. Keep it to yourself.
 
-## Project layout
+## Build
+
+No local Android SDK is needed:
+
+1. Push this folder to a GitHub repo (root must contain `app/`, `settings.gradle.kts`).
+2. The workflow at `.github/workflows/android.yml` builds on every push.
+3. **Actions → android → latest run → Artifacts → `tbd-explorer-debug`** → install the APK.
+
+Use **Add file → Create new file** and type `.github/workflows/android.yml` — GitHub's web
+uploader silently skips folders whose names start with a dot.
+
+Locally: open in Android Studio and press Run (let it generate the Gradle wrapper; CI pins
+Gradle 8.7 instead).
+
+## Layout
 
 ```
 app/src/main/java/app/tbd/explorer/
-  Tbd.kt            endpoints, models, HTML parser
-  Session.kt        OkHttp + WebView cookie bridge, login, search, download
-  MainViewModel.kt  all UI state and actions
+  Tbd.kt            endpoints, verified sort/category values, HTML parser
+  Session.kt        OkHttp + WebView cookie bridge, search, download
+  MainViewModel.kt  UI state and actions
   MainActivity.kt   Compose root + navigation
-  ui/               Theme, Login (+ WebView fallback), Browse, Files, Settings
+  ui/               Theme, Login (WebView), Browse, Files, Settings
 ```
 
-## Known unknowns (need one real account to confirm)
+## Known unknowns left
 
-These are educated guesses, isolated so they are easy to fix:
-
-1. **Phase 2 payload** — after `mfa:true`, the app re-posts the same form with `login_phase=2`
-   and `otp=<code>`. If the site expects a temporary token instead, the OTP step will fail with
-   a message from the site. Fix in `TbdSession.login`.
-2. **Sort keys** — `seeders`, `added`, `leechers`, `size`. `seeders` is confirmed; the others
-   may be named differently (`time`, `size`...). Fix in `Tbd.CATEGORIES`/`Tbd.SORTS`.
-3. **Category values** — `Movies`, `TV`, ... and `65` for software. An unknown value returns
-   an empty result rather than an error.
-4. **An empty search key** — the browse screen starts with an empty query and `seeders` sort.
-   If the site refuses empty keys, use the "Newest" chip or type a term.
-5. **`getCookie()` and HttpOnly** — `x_auth` is HttpOnly. Android's WebView returns HttpOnly
-   cookies from `CookieManager.getCookie()`, which is what makes this work. If a future WebView
-   change breaks that, the fallback is to proxy the requests through the WebView itself.
-
-Rule of thumb while testing: a `403` or an HTML body where JSON was expected means Cloudflare
-expired the clearance — use **Sign out and clear cookies** in Settings, then sign in again.
+1. **Session lifetime** — `_bind_ip` is checked by default, so a change of IP (Wi-Fi ↔ mobile
+   data) invalidates the session. The app detects the failure and asks you to sign in again.
+2. **Guest/expired clearance** — if Cloudflare's clearance lapses, the first request returns
+   HTML instead of results; sign out and back in.
+3. **Category sub-ids** — the numeric ids (10 = Games: PC, 47 = Movies: Blu-ray 1080p, …) are
+   not exposed in the UI on purpose; top-level names cover browsing.
 
 ## Rules and legality
 
-Private trackers usually ban third-party clients or automation, and the account is yours to
-lose. Downloading copyrighted material may be illegal where you live. This app is a personal
-tool; nothing here circumvents the tracker's access controls.
+Private trackers often ban third-party clients and automation; the account is yours. Downloading
+copyrighted material may be illegal where you live. This app adds no circumvention of the
+tracker's access controls.

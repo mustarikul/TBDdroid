@@ -13,26 +13,19 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 
-sealed interface LoginResult {
-    data class Success(val message: String) : LoginResult
-    data class NeedsOtp(val message: String) : LoginResult
-    data class Failed(val message: String) : LoginResult
-    data class Blocked(val message: String) : LoginResult
-}
-
 /**
- * Talks to TorrentBD with the same session the WebView cookie store holds.
+ * Authenticated access to TorrentBD, sharing the WebView cookie store.
  *
- * The site is behind Cloudflare's browser check, so OkHttp can only get through
- * once a real WebView has solved that challenge and left its cookies behind.
- * Sharing CookieManager means we never copy tokens around by hand.
+ * Sign-in itself cannot happen here: account-login.php runs reCAPTCHA v3 and mints the
+ * token in JavaScript, and the site sits behind Cloudflare's browser check. The user
+ * signs in inside a WebView; this class then reuses the cookies it left behind
+ * (ts_argon, cf_clearance, tc_uas, user, x_auth, ufp).
  */
 class TbdSession(context: Context) {
 
@@ -54,50 +47,6 @@ class TbdSession(context: Context) {
         cm.flush()
     }
 
-    suspend fun login(
-        username: String,
-        password: String,
-        otp: String? = null,
-        phase: Int = 1,
-    ): LoginResult {
-        val body = postForm(
-            path = Tbd.AJAX_LOGIN,
-            fields = listOf(
-                "username" to username,
-                "password" to password,
-                "auth_login" to "",
-                "recaptcha_token" to "",
-                "otp" to (otp ?: ""),
-                "login_phase" to phase.toString(),
-                "_remember" to "yes",
-                "extra" to "",
-            ),
-            referer = Tbd.LOGIN_PAGE,
-        )
-
-        if (!body.trimStart().startsWith("{")) {
-            return LoginResult.Blocked(
-                "The site returned a Cloudflare check page instead of JSON. Use the browser sign-in."
-            )
-        }
-
-        val json = runCatching { JSONObject(body) }.getOrElse {
-            return LoginResult.Failed("Unexpected response from the login endpoint.")
-        }
-
-        val success = json.optBoolean("success", false)
-        val mfa = json.optBoolean("mfa", false)
-        val message = json.optString("message").ifBlank {
-            if (success) "Signed in" else "Sign-in failed"
-        }
-
-        return when {
-            mfa -> LoginResult.NeedsOtp(message)
-            success -> LoginResult.Success(message)
-            else -> LoginResult.Failed(message)
-        }
-    }
-
     suspend fun search(
         query: String,
         page: Int,
@@ -112,6 +61,7 @@ class TbdSession(context: Context) {
             "kuddus_searchtype" to "torrents",
             "kuddus_searchkey" to query,
             "searchParams[sortBy]" to sort,
+            "searchParams[special_filters]" to Tbd.SPECIAL_FILTER,
             "searchParams[secondary_filters_extended]" to "",
         )
         if (category.isNotBlank()) fields += "searchParams[torrentcats][]" to category
@@ -119,11 +69,11 @@ class TbdSession(context: Context) {
         if (internalOnly) fields += "searchParams[tertiary_filters][]" to "internal"
         if (activeOnly) fields += "searchParams[tertiary_filters][]" to "active"
 
-        val html = postForm(Tbd.AJAX_SEARCH, fields, Tbd.BASE + "/")
+        val html = postForm(Tbd.AJAX_SEARCH, fields, Tbd.BASE + "/index.php?initK=&all=")
         return TbdParser.parseSearch(html, page)
     }
 
-    /** Fetches the .torrent file itself. Never downloads content, only the metadata file. */
+    /** Fetches the .torrent file only. Never touches swarm traffic. */
     suspend fun download(id: String, title: String): File = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url("${Tbd.BASE}/download.php?id=$id")
@@ -131,23 +81,30 @@ class TbdSession(context: Context) {
             .header("Referer", "${Tbd.BASE}/torrents-details.php?id=$id")
             .build()
 
-        val bytes = client.newCall(request).execute().use { response ->
+        client.newCall(request).execute().use { response ->
             val raw = response.body?.bytes() ?: throw IOException("Empty response")
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            if (raw.size > 2 && raw[0] == 0x1f.toByte() && raw[1] == 0x8b.toByte()) {
+
+            val bytes = if (raw.size > 2 && raw[0] == 0x1f.toByte() && raw[1] == 0x8b.toByte()) {
                 GZIPInputStream(raw.inputStream()).use { it.readBytes() }
             } else {
                 raw
             }
-        }
 
-        if (!Tbd.looksLikeTorrent(bytes)) {
-            throw IOException("Server did not return a torrent file (session expired?)")
-        }
+            if (!Tbd.looksLikeTorrent(bytes)) {
+                throw IOException("Server did not return a torrent file (session expired?)")
+            }
 
-        val file = File(Tbd.downloadDir(appContext), Tbd.fileName(title, id))
-        file.writeBytes(bytes)
-        file
+            val suggested = response.header("Content-Disposition")
+                ?.let { Regex("filename=\"?([^\";]+)\"?").find(it)?.groupValues?.get(1) }
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+
+            val name = Tbd.fileName(suggested ?: title, id)
+            val file = File(Tbd.downloadDir(appContext), name)
+            file.writeBytes(bytes)
+            file
+        }
     }
 
     private suspend fun postForm(
@@ -159,7 +116,7 @@ class TbdSession(context: Context) {
         val request = Request.Builder()
             .url(Tbd.BASE + path)
             .header("User-Agent", userAgent)
-            .header("Accept", "text/html, */*; q=0.01")
+            .header("Accept", "*/*")
             .header("Accept-Language", "en-US,en;q=0.9")
             .header("X-Requested-With", "XMLHttpRequest")
             .header("Origin", Tbd.BASE)
@@ -169,7 +126,11 @@ class TbdSession(context: Context) {
 
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
-            response.body?.string().orEmpty()
+            val body = response.body?.string().orEmpty()
+            if (body.isBlank()) {
+                throw IOException("The site returned an empty answer. Session may have expired.")
+            }
+            body
         }
     }
 
