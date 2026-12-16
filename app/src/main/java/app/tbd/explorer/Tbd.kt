@@ -9,6 +9,8 @@ import java.io.File
 object Tbd {
     const val BASE = "https://www.torrentbd.net"
     const val LOGIN_PAGE = "$BASE/account-login.php"
+    const val ACCOUNT_PAGE = "$BASE/account-details.php"
+    const val HOME_PAGE = "$BASE/index.php"
     const val AJAX_SEARCH = "/ajsearch.php"
 
     /** Required by ajsearch.php; without it the endpoint answers 200 with an empty body. */
@@ -63,11 +65,25 @@ object Tbd {
 
     fun downloadUrl(id: String): String = "$BASE/download.php?id=$id"
 
-    fun hasSessionCookie(): Boolean {
+    fun hasSessionCookie(): Boolean = sessionCookie().isNotEmpty()
+
+    /** The raw session-cookie header, also usable to detect a fresh sign-in. */
+    fun sessionCookie(): String {
         val raw = runCatching { android.webkit.CookieManager.getInstance().getCookie(BASE) }
             .getOrNull()
             .orEmpty()
-        return raw.contains("x_auth=") || raw.contains("user=")
+        val parts = raw.split(';').map { it.trim() }
+        return parts.filter { it.startsWith("x_auth=") || it.startsWith("user=") }
+            .joinToString("; ")
+    }
+
+    /** Turns a site-relative asset path into an absolute URL. */
+    fun absoluteUrl(path: String): String = when {
+        path.isBlank() -> ""
+        path.startsWith("http://") || path.startsWith("https://") -> path
+        path.startsWith("//") -> "https:$path"
+        path.startsWith("/") -> BASE + path
+        else -> "$BASE/$path"
     }
 
     fun downloadDir(context: Context): File =
@@ -185,6 +201,26 @@ data class TorrentDetail(
     val info: List<Pair<String, String>>,
     val files: List<Pair<String, String>>,
     val downloadId: String,
+)
+
+/** A card from the site home page's "Exclusives" carousel. */
+data class Exclusive(
+    val id: String,
+    val title: String,
+    val size: String,
+    val posterUrl: String,
+    val seeders: Int,
+    val leechers: Int,
+    val completed: Int,
+)
+
+/** The signed-in user's card from account-details.php. */
+data class UserProfile(
+    val username: String,
+    val rank: String,
+    val avatarUrl: String,
+    val rows: List<Pair<String, String>>,
+    val extra: List<Pair<String, String>>,
 )
 
 // ---------------------------------------------------------------- parsing
@@ -478,6 +514,115 @@ object TbdParser {
             downloadId = downloadId,
         )
     }
+
+    // ---- home page exclusives ----
+
+    /**
+     * The home page's Exclusives block is a carousel of:
+     *   a.carousel-item[href*=torrents-details] > img[data-src] + p.carousel-text > span.carousel-text-items
+     * The tooltip carries "Title | Size"; the three spans are seeders, leechers, completed.
+     */
+    fun parseExclusives(html: String): List<Exclusive> {
+        val doc = Jsoup.parse(html)
+        val cards = doc.select(".exclusives .carousel a.carousel-item, .exclusives a.carousel-item")
+            .ifEmpty { doc.select("a.carousel-item") }
+            .toList()
+
+        return cards.mapNotNull { anchor ->
+            val href = anchor.attr("href")
+            val id = Regex("id=(\\d+)").find(href)?.groupValues?.get(1) ?: return@mapNotNull null
+            val tooltip = anchor.attr("data-tooltip").ifBlank { anchor.attr("title") }.trim()
+            val cut = tooltip.lastIndexOf(" | ")
+            val title = (if (cut > 0) tooltip.substring(0, cut) else tooltip).trim()
+            val size = if (cut > 0) tooltip.substring(cut + 3).trim() else ""
+            val img = anchor.selectFirst("img")
+            val poster = img?.attr("data-src").orEmpty().ifBlank { img?.attr("src").orEmpty() }
+                .let { Tbd.absoluteUrl(it) }
+            val counts = anchor.select("span.carousel-text-items")
+                .mapNotNull { it.text().filter(Char::isDigit).toIntOrNull() }
+            if (title.isEmpty() && poster.isEmpty()) return@mapNotNull null
+
+            Exclusive(
+                id = id,
+                title = title,
+                size = size,
+                posterUrl = poster,
+                seeders = counts.getOrNull(0) ?: 0,
+                leechers = counts.getOrNull(1) ?: 0,
+                completed = counts.getOrNull(2) ?: 0,
+            )
+        }.distinctBy { it.id }
+    }
+
+    // ---- account details ----
+
+    /**
+     * account-details.php shows the user card with:
+     *   img.avatar, .card-title .tbdrank (username), the next .tbdrank (rank),
+     *   table.profile-info-table tr > td(label) + td(value),
+     *   and the profile panel's .cr-label / .cr-value pairs (Joined, Country, ...).
+     */
+    fun parseAccount(html: String): UserProfile {
+        val doc = Jsoup.parse(html)
+
+        val table = doc.selectFirst("table.profile-info-table")
+        val card = table?.closest(".card") ?: doc.selectFirst("#left-block") ?: doc.body()
+
+        val nameNode = card.selectFirst(".card-title .tbdrank")
+            ?: doc.selectFirst(".profile-tib-container h5 .tbdrank")
+            ?: doc.selectFirst(".tbdrank")
+        val username = nameNode?.text()?.trim().orEmpty()
+
+        val rank = card.select(".tbdrank").firstOrNull { !it.text().trim().equals(username, ignoreCase = true) }
+            ?.text()?.trim().orEmpty()
+            .ifEmpty {
+                doc.selectFirst(".u-rank-text")?.text()?.trim().orEmpty()
+            }
+
+        val avatarNode = doc.selectFirst("img.up-avatar") ?: doc.selectFirst("img.avatar")
+        val avatar = avatarNode?.let {
+            val og = it.attr("data-src-og").trim()
+            if (og.isNotEmpty()) og else it.attr("src").trim()
+        }.orEmpty().let { if (it.contains("transparent-sq")) "" else Tbd.absoluteUrl(it) }
+
+        val rows = table?.select("tr")?.mapNotNull { row ->
+            val cells = row.select("td")
+            if (cells.size < 2) return@mapNotNull null
+            val label = clean(cells[0].text())
+            var value = clean(cells[1].text())
+            if (label.isEmpty() || value.isEmpty()) return@mapNotNull null
+            // The Activity row carries "↑ ... ↓ ..." placeholders filled in by AJAX.
+            if (value.contains("...")) value = value.replace("...", "–")
+            label to value
+        }.orEmpty().distinctBy { it.first }
+
+        val extra = doc.select(".cr-wrapper").mapNotNull { block ->
+            val label = clean(block.selectFirst(".cr-label")?.text())
+            val raw = clean(block.selectFirst(".cr-value")?.text())
+            val value = raw.removePrefix(":").trim()
+            if (label.isEmpty() || value.isEmpty() || value == "-") null else label to value
+        }.distinctBy { it.first }
+
+        return UserProfile(
+            username = username,
+            rank = rank,
+            avatarUrl = avatar,
+            rows = rows,
+            extra = extra,
+        )
+    }
+
+    /** True when body looks like the site's sign-in/verification page rather than an app page. */
+    fun looksLikeLogin(html: String): Boolean {
+        if (html.isBlank()) return true
+        val lower = html.lowercase()
+        if (lower.contains("just a moment") || lower.contains("performing security verification")) return true
+        if (doc(html).selectFirst("form[action*=account-login], #account-login-form, input[name=password]") != null) return true
+        return !lower.contains("account-logout.php") && !lower.contains("profile-info-table") &&
+            !lower.contains("x_auth")
+    }
+
+    private fun doc(html: String): Element = Jsoup.parse(html)
 
     // ---- helpers ----
 

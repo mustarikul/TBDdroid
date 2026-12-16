@@ -36,6 +36,32 @@ class TbdSession(context: Context) {
 
     fun hasSession(): Boolean = Tbd.hasSessionCookie()
 
+    /** Fingerprint of the current session cookie, used to notice a fresh sign-in. */
+    fun sessionFingerprint(): String = Tbd.sessionCookie()
+
+    /**
+     * Confirms with the server that the cookies really belong to a finished, signed-in
+     * session. Cookie presence alone is not enough: the site can set them before the
+     * email code / captcha step completes, or leave stale ones behind after expiry.
+     */
+    suspend fun verifySignedIn(): Boolean = withContext(Dispatchers.IO) {
+        if (!hasSession()) return@withContext false
+        val request = Request.Builder()
+            .url(Tbd.ACCOUNT_PAGE)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Referer", Tbd.BASE + "/")
+            .build()
+        runCatching {
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+                response.isSuccessful &&
+                    !TbdParser.looksLikeLogin(body) &&
+                    TbdParser.parseAccount(body).username.isNotEmpty()
+            }
+        }.getOrDefault(false)
+    }
+
     fun signOut() {
         val manager = CookieManager.getInstance()
         manager.removeAllCookies(null)
@@ -57,6 +83,16 @@ class TbdSession(context: Context) {
     suspend fun torrentDetail(id: String): TorrentDetail {
         val html = getHtml(Tbd.torrentDetailUrl(id))
         return TbdParser.parseTorrentDetail(html, id)
+    }
+
+    suspend fun exclusives(): List<Exclusive> {
+        val html = getHtml(Tbd.HOME_PAGE)
+        return TbdParser.parseExclusives(html)
+    }
+
+    suspend fun account(): UserProfile {
+        val html = getHtml(Tbd.ACCOUNT_PAGE)
+        return TbdParser.parseAccount(html)
     }
 
     // ---------------------------------------------------------------- search

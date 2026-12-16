@@ -1,6 +1,7 @@
 package app.tbd.explorer
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,6 +14,8 @@ data class UiState(
     val checking: Boolean = true,
     val signedIn: Boolean = false,
     val showAuth: Boolean = false,
+    val verifying: Boolean = false,
+    val authMessage: String? = null,
     val busy: Boolean = false,
     val error: String? = null,
     val info: String? = null,
@@ -26,9 +29,19 @@ data class UiState(
     val mediaHasNext: Boolean = false,
     val mediaLoading: Boolean = false,
 
+    // exclusives carousel from the home page
+    val exclusives: List<Exclusive> = emptyList(),
+    val exclusivesLoading: Boolean = false,
+    val exclusivesLoaded: Boolean = false,
+
     // detail screens
     val mediaDetail: MediaDetail? = null,
     val torrentDetail: TorrentDetail? = null,
+
+    // account
+    val profile: UserProfile? = null,
+    val profileLoading: Boolean = false,
+    val showProfile: Boolean = false,
 
     // search
     val query: String = "",
@@ -54,11 +67,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     var state by mutableStateOf(UiState())
         private set
 
+    /** Guards against several failed requests bouncing to the login screen at once. */
+    private var checkingAuth = false
+    private var lastLoginCheck = 0L
+
     init {
         refreshDownloads()
         if (session.hasSession()) {
-            state = state.copy(signedIn = true, checking = false)
-            loadMedia(reset = true)
+            viewModelScope.launch {
+                val ok = runCatching { session.verifySignedIn() }.getOrDefault(false)
+                if (ok) {
+                    state = state.copy(checking = false, signedIn = true, showAuth = false)
+                    loadMedia(reset = true)
+                    loadProfile()
+                } else {
+                    state = state.copy(checking = false, signedIn = false, showAuth = true, authMessage = null)
+                }
+            }
         } else {
             state = state.copy(checking = false, showAuth = true)
         }
@@ -66,28 +91,67 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- auth
 
-    /** Called by the login WebView once the site has set its session cookies. */
-    fun onWebSignedIn() {
+    /**
+     * Called by the login WebView when the cookie changes (or when the user taps Continue).
+     * The app UI is only opened after the server confirms the session is fully signed in:
+     * a session cookie can already exist while the email code / security check is pending.
+     */
+    fun verifyLogin(manual: Boolean = false) {
+        if (state.verifying || state.signedIn) return
         if (!session.hasSession()) {
-            state = state.copy(error = "No session yet — finish signing in on the page.")
+            state = state.copy(
+                authMessage = null,
+                error = if (manual) "No session yet — finish signing in on the page." else state.error,
+            )
             return
         }
+        // Automatic polls are throttled so a pending verification is not hammered.
+        val now = SystemClock.elapsedRealtime()
+        if (!manual && now - lastLoginCheck < 2500) return
+        lastLoginCheck = now
+
         state = state.copy(
-            showAuth = false,
-            signedIn = true,
-            checking = false,
+            verifying = true,
             error = null,
-            info = null,
+            authMessage = if (manual) "Checking your sign-in…"
+            else "Security verification in progress — waiting for the site to finish signing you in…",
         )
-        loadMedia(reset = true)
+
+        viewModelScope.launch {
+            val ok = runCatching { session.verifySignedIn() }.getOrDefault(false)
+            if (ok) {
+                state = state.copy(
+                    verifying = false,
+                    showAuth = false,
+                    signedIn = true,
+                    checking = false,
+                    authMessage = null,
+                    error = null,
+                    info = null,
+                )
+                loadMedia(reset = true)
+                loadProfile()
+                if (state.tab == 2) loadExclusives()
+            } else {
+                state = state.copy(
+                    verifying = false,
+                    authMessage = "Still waiting for the site to finish signing you in " +
+                        "(email code / security check)…",
+                    error = if (manual) "Not signed in yet. Finish the steps on the page above, then tap Continue." else null,
+                )
+            }
+        }
     }
 
+    /** Kept for the Continue button in the login screen. */
+    fun onWebSignedIn() = verifyLogin(manual = true)
+
     fun openAuth() {
-        state = state.copy(showAuth = true, error = null)
+        state = state.copy(showAuth = true, error = null, authMessage = null)
     }
 
     fun closeAuth() {
-        if (session.hasSession()) onWebSignedIn() else state = state.copy(showAuth = false)
+        if (state.signedIn) state = state.copy(showAuth = false)
     }
 
     fun signOut() {
@@ -102,7 +166,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectTab(index: Int) {
         state = state.copy(tab = index)
-        if (index == 2) refreshDownloads()
+        when (index) {
+            2 -> loadExclusives()
+            3 -> refreshDownloads()
+        }
     }
 
     fun selectKind(kind: Tbd.MediaKind) {
@@ -178,6 +245,55 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun closeTorrent() {
         state = state.copy(torrentDetail = null)
+    }
+
+    // ---------------------------------------------------------------- exclusives
+
+    fun loadExclusives(force: Boolean = false) {
+        if (state.exclusivesLoading) return
+        if (!force && state.exclusivesLoaded && state.exclusives.isNotEmpty()) return
+        state = state.copy(exclusivesLoading = true, error = null)
+        viewModelScope.launch {
+            runCatching { session.exclusives() }
+                .onSuccess { items ->
+                    state = state.copy(
+                        exclusives = items,
+                        exclusivesLoading = false,
+                        exclusivesLoaded = true,
+                    )
+                }
+                .onFailure { failure ->
+                    state = state.copy(exclusivesLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    // ---------------------------------------------------------------- account
+
+    fun loadProfile(force: Boolean = false) {
+        if (state.profileLoading) return
+        if (!force && state.profile != null) return
+        state = state.copy(profileLoading = true)
+        viewModelScope.launch {
+            runCatching { session.account() }
+                .onSuccess { profile ->
+                    state = state.copy(profile = profile, profileLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(profileLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun openProfile() {
+        state = state.copy(showProfile = true, error = null)
+        loadProfile(force = true)
+    }
+
+    fun closeProfile() {
+        state = state.copy(showProfile = false)
     }
 
     // ---------------------------------------------------------------- search
@@ -298,19 +414,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- helpers
 
-    /** Turns an expired session into a prompt, and keeps other failures as a banner. */
+    /**
+     * Turns a really expired session into the login screen, and keeps other failures as a
+     * banner. Before bouncing the user back to the WebView, the session is checked with
+     * the server, so a temporary Cloudflare challenge or 403 never closes the app UI.
+     */
     private fun report(failure: Throwable) {
         val message = failure.message ?: "Request failed"
-        if (message.contains("HTTP 403") || message.contains("empty answer") ||
-            message.contains("Cloudflare", ignoreCase = true)
-        ) {
-            state = state.copy(
-                signedIn = false,
-                showAuth = true,
-                error = "Your session expired. Sign in again.",
-            )
-        } else {
+        if (!looksAuthFailure(message)) {
             state = state.copy(error = message)
+            return
+        }
+        if (checkingAuth) return
+        checkingAuth = true
+        viewModelScope.launch {
+            val stillSignedIn = runCatching { session.verifySignedIn() }.getOrDefault(false)
+            checkingAuth = false
+            if (stillSignedIn) {
+                state = state.copy(error = message)
+            } else {
+                state = state.copy(
+                    signedIn = false,
+                    showAuth = true,
+                    verifying = false,
+                    authMessage = "Sign in again to continue.",
+                    error = "Your session expired. Sign in again.",
+                    mediaDetail = null,
+                    torrentDetail = null,
+                    showProfile = false,
+                )
+            }
         }
     }
+
+    private fun looksAuthFailure(message: String): Boolean =
+        message.contains("HTTP 403") || message.contains("HTTP 401") ||
+            message.contains("empty answer") || message.contains("Cloudflare", ignoreCase = true)
 }
