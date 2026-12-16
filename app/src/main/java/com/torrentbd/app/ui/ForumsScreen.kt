@@ -1,6 +1,5 @@
 package com.torrentbd.app.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,12 +12,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,8 +30,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.torrentbd.app.ForumBoard
 import com.torrentbd.app.ForumPost
 import com.torrentbd.app.ForumSection
+import com.torrentbd.app.ForumTopicPage
 import com.torrentbd.app.ForumTopicSummary
 import com.torrentbd.app.MainViewModel
 import com.torrentbd.app.UiState
@@ -45,7 +45,7 @@ fun ForumsScreen(state: UiState, vm: MainViewModel) {
     when {
         forums == null && state.forumsLoading -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                ExpressiveLoader()
             }
         }
 
@@ -76,7 +76,10 @@ fun ForumsScreen(state: UiState, vm: MainViewModel) {
                         ForumCard(title = "Latest Forum Topics") {
                             forums.latest.forEachIndexed { index, topic ->
                                 if (index > 0) HorizontalDivider()
-                                ForumTopicRow(topic) { vm.openForumTopic(topic.id, topic.title) }
+                                ForumTopicRow(
+                                    topic = topic,
+                                    modifier = Modifier.staggeredAppear(index),
+                                ) { vm.openForumTopic(topic.id, topic.title) }
                             }
                         }
                     }
@@ -87,7 +90,10 @@ fun ForumsScreen(state: UiState, vm: MainViewModel) {
                         ForumCard(title = "Forum: ${group.title}") {
                             group.sections.forEachIndexed { index, section ->
                                 if (index > 0) HorizontalDivider()
-                                ForumSectionRow(section) { vm.openForum(section.id, section.title) }
+                                ForumSectionRow(
+                                    section = section,
+                                    modifier = Modifier.staggeredAppear(index),
+                                ) { vm.openForum(section.id, section.title) }
                             }
                         }
                     }
@@ -121,12 +127,15 @@ fun ForumsScreen(state: UiState, vm: MainViewModel) {
 
 /** One forum section's topic list. */
 @Composable
-fun ForumBoardScreen(state: UiState, vm: MainViewModel) {
-    val board = state.forumBoard
+fun ForumBoardScreen(
+    state: UiState,
+    vm: MainViewModel,
+    board: ForumBoard? = state.forumBoard,
+) {
     when {
         board == null && state.forumBoardLoading -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                ExpressiveLoader()
             }
         }
 
@@ -166,9 +175,14 @@ fun ForumBoardScreen(state: UiState, vm: MainViewModel) {
                     )
                 }
 
-                items(board.topics, key = { it.id }) { topic ->
-                    Card(Modifier.fillMaxWidth()) {
-                        ForumTopicRow(topic) { vm.openForumTopic(topic.id, topic.title) }
+                itemsIndexed(board.topics, key = { _, topic -> topic.id }) { index, topic ->
+                    Card(
+                        Modifier
+                            .fillMaxWidth()
+                            .staggeredAppear(index)
+                            .bouncyClickable { vm.openForumTopic(topic.id, topic.title) },
+                    ) {
+                        ForumTopicRow(topic = topic)
                     }
                 }
 
@@ -200,12 +214,15 @@ fun ForumBoardScreen(state: UiState, vm: MainViewModel) {
 
 /** A forum topic: the original post and every reply, in page order. */
 @Composable
-fun ForumTopicScreen(state: UiState, vm: MainViewModel) {
-    val topic = state.forumTopic
+fun ForumTopicScreen(
+    state: UiState,
+    vm: MainViewModel,
+    topic: ForumTopicPage? = state.forumTopic,
+) {
     when {
         topic == null && state.forumTopicLoading -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                ExpressiveLoader()
             }
         }
 
@@ -245,7 +262,9 @@ fun ForumTopicScreen(state: UiState, vm: MainViewModel) {
                     )
                 }
 
-                items(topic.posts, key = { it.id }) { post -> ForumPostCard(post) }
+                itemsIndexed(topic.posts, key = { _, post -> post.id }) { index, post ->
+                    ForumPostCard(post, Modifier.staggeredAppear(index))
+                }
 
                 if (topic.posts.isEmpty()) {
                     item {
@@ -264,7 +283,10 @@ fun ForumTopicScreen(state: UiState, vm: MainViewModel) {
 
 @Composable
 private fun ForumCard(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+    ) {
         Column(Modifier.fillMaxWidth()) {
             Text(
                 text = title,
@@ -280,11 +302,18 @@ private fun ForumCard(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun ForumTopicRow(topic: ForumTopicSummary, onClick: () -> Unit) {
+private fun ForumTopicRow(
+    topic: ForumTopicSummary,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .then(
+                if (onClick != null) Modifier.bouncyClickable(onClick = onClick)
+                else Modifier,
+            )
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.Top) {
@@ -324,11 +353,15 @@ private fun ForumTopicRow(topic: ForumTopicSummary, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ForumSectionRow(section: ForumSection, onClick: () -> Unit) {
+private fun ForumSectionRow(
+    section: ForumSection,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .bouncyClickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Text(
@@ -362,8 +395,8 @@ private fun ForumSectionRow(section: ForumSection, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ForumPostCard(post: ForumPost) {
-    Card(Modifier.fillMaxWidth()) {
+private fun ForumPostCard(post: ForumPost, modifier: Modifier = Modifier) {
+    Card(modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

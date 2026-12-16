@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +40,7 @@ fun TorrentDetailScreen(detail: TorrentDetail, state: UiState, vm: MainViewModel
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            Row {
+            Row(Modifier.staggeredAppear()) {
                 if (detail.posterUrl.isNotBlank()) {
                     PosterImage(
                         url = detail.posterUrl,
@@ -61,7 +62,11 @@ fun TorrentDetailScreen(detail: TorrentDetail, state: UiState, vm: MainViewModel
                         onClick = { vm.download(detail.downloadId, detail.title) },
                         enabled = !state.busy,
                     ) {
-                        Icon(Icons.Default.Download, contentDescription = null)
+                        if (state.busy) {
+                            ExpressiveLoader(dotSize = 4.dp, color = LocalContentColor.current)
+                        } else {
+                            Icon(Icons.Default.Download, contentDescription = null)
+                        }
                         Spacer(Modifier.width(8.dp))
                         Text(if (state.busy) "Working…" else "Download .torrent")
                     }
@@ -71,7 +76,7 @@ fun TorrentDetailScreen(detail: TorrentDetail, state: UiState, vm: MainViewModel
 
         if (detail.info.isNotEmpty()) {
             item {
-                Card {
+                Card(Modifier.staggeredAppear(1)) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         detail.info.forEach { pair ->
                             Row(verticalAlignment = Alignment.Top) {
@@ -92,6 +97,7 @@ fun TorrentDetailScreen(detail: TorrentDetail, state: UiState, vm: MainViewModel
         item {
             Text(
                 text = "Files (${detail.files.size})",
+                modifier = Modifier.staggeredAppear(2),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )

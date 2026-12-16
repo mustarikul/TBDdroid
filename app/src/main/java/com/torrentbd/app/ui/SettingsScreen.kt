@@ -32,9 +32,9 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        MessageBanner(state.error, state.info, vm::dismissMessage)
+        NoticeBanner(state.error, state.info, vm::dismissMessage)
 
-        Card {
+        Card(Modifier.staggeredAppear(0)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Session", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
@@ -56,7 +56,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card {
+        Card(Modifier.staggeredAppear(1)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Keep your torrents private", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
@@ -71,7 +71,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card {
+        Card(Modifier.staggeredAppear(2)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Site", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
@@ -86,7 +86,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card {
+        Card(Modifier.staggeredAppear(3)) {
             Column(Modifier.padding(16.dp)) {
                 Text("About", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))

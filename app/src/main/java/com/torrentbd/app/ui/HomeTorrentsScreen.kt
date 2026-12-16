@@ -15,9 +15,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,7 +42,10 @@ import com.torrentbd.app.UiState
 fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
     Column(Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .staggeredAppear(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -96,7 +99,7 @@ fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
         when {
             state.homeLoading && state.homeTorrents.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator()
+                    ExpressiveLoader()
                 }
             }
 
@@ -137,19 +140,17 @@ fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
                             )
                             Spacer(Modifier.weight(1f))
                             if (state.homeLoading) {
-                                CircularProgressIndicator(
-                                    Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                )
+                                ExpressiveLoader(dotSize = 5.dp)
                             }
                         }
                     }
-                    items(state.homeTorrents, key = { it.id }) { torrent ->
+                    itemsIndexed(state.homeTorrents, key = { _, torrent -> torrent.id }) { index, torrent ->
                         TorrentResultCard(
                             torrent = torrent,
                             enabled = !state.busy,
                             onClick = { vm.openTorrent(torrent.id) },
                             onDownload = { vm.download(torrent.id, torrent.title) },
+                            modifier = Modifier.staggeredAppear(index),
                         )
                     }
                     item {

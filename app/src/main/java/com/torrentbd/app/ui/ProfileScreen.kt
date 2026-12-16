@@ -1,7 +1,10 @@
 package com.torrentbd.app.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,13 +22,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +50,7 @@ fun ProfileScreen(state: UiState, vm: MainViewModel) {
     when {
         profile == null && state.profileLoading -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                ExpressiveLoader()
             }
         }
 
@@ -79,7 +82,7 @@ private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewMod
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Card {
+            Card(Modifier.staggeredAppear(0)) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -94,7 +97,7 @@ private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewMod
                         )
                         if (state.profileLoading) {
                             Spacer(Modifier.width(10.dp))
-                            CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                            ExpressiveLoader(dotSize = 4.dp)
                         }
                     }
                     if (profile.rank.isNotBlank()) {
@@ -117,7 +120,7 @@ private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewMod
 
         if (profile.rows.isNotEmpty()) {
             item {
-                Card {
+                Card(Modifier.staggeredAppear(1)) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -153,7 +156,7 @@ private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewMod
 
         profile.activity?.let { activity ->
             item {
-                Card {
+                Card(Modifier.staggeredAppear(2)) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -198,7 +201,7 @@ private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewMod
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { vm.openTorrent(torrent.id) }
+                                        .bouncyClickable { vm.openTorrent(torrent.id) }
                                         .padding(vertical = 3.dp),
                                     verticalAlignment = Alignment.Top,
                                 ) {
@@ -226,7 +229,7 @@ private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewMod
 
         if (profile.extra.isNotEmpty()) {
             item {
-                Card {
+                Card(Modifier.staggeredAppear(3)) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -265,11 +268,20 @@ private fun ActivityCounter(
     modifier: Modifier = Modifier,
     container: androidx.compose.ui.graphics.Color,
 ) {
+    val reduced = rememberReducedMotion()
+    val shown by animateIntAsState(
+        targetValue = value,
+        animationSpec = if (reduced) snap() else spring(
+            dampingRatio = 0.7f,
+            stiffness = 300f,
+        ),
+        label = "activityCount",
+    )
     Surface(color = container, shape = MaterialTheme.shapes.small, modifier = modifier) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(label, style = MaterialTheme.typography.labelSmall)
             Text(
-                text = value.toString(),
+                text = shown.toString(),
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
             )

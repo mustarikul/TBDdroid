@@ -1,42 +1,47 @@
 package com.torrentbd.app.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.lerp
 import com.torrentbd.app.Exclusive
 import com.torrentbd.app.MainViewModel
 import com.torrentbd.app.UiState
+import kotlin.math.absoluteValue
 
 /**
  * The home page's "Exclusives" showcase as its own tab: a swipeable deck of cards, one
@@ -45,10 +50,11 @@ import com.torrentbd.app.UiState
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ExclusivesScreen(state: UiState, vm: MainViewModel) {
+    val reduced = rememberReducedMotion()
     when {
         state.exclusivesLoading && state.exclusives.isEmpty() -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator()
+                ExpressiveLoader()
             }
         }
 
@@ -74,7 +80,10 @@ fun ExclusivesScreen(state: UiState, vm: MainViewModel) {
 
             Column(Modifier.fillMaxSize()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .staggeredAppear(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -83,11 +92,20 @@ fun ExclusivesScreen(state: UiState, vm: MainViewModel) {
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.weight(1f))
-                    Text(
-                        text = "Swipe to explore",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    AnimatedContent(
+                        targetState = "${pagerState.currentPage + 1} / ${items.size}",
+                        transitionSpec = {
+                            fadeIn(tween(if (reduced) 0 else 180)) togetherWith
+                                fadeOut(tween(if (reduced) 0 else 120))
+                        },
+                        label = "exclusiveCounter",
+                    ) { counter ->
+                        Text(
+                            text = counter,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
 
                 HorizontalPager(
@@ -96,11 +114,25 @@ fun ExclusivesScreen(state: UiState, vm: MainViewModel) {
                     contentPadding = PaddingValues(horizontal = 24.dp),
                     pageSpacing = 12.dp,
                 ) { page ->
-                    ExclusiveCard(
-                        item = items[page],
-                        enabled = !state.busy,
-                        onClick = { vm.openTorrent(items[page].id) },
-                    )
+                    val pageOffset = (
+                        (pagerState.currentPage - page) +
+                            pagerState.currentPageOffsetFraction
+                        ).absoluteValue.coerceIn(0f, 1f)
+                    val pageScale = if (reduced) 1f else lerp(0.9f, 1f, 1f - pageOffset)
+                    val pageAlpha = if (reduced) 1f else lerp(0.55f, 1f, 1f - pageOffset)
+                    Box(
+                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                            scaleX = pageScale
+                            scaleY = pageScale
+                            alpha = pageAlpha
+                        },
+                    ) {
+                        ExclusiveCard(
+                            item = items[page],
+                            enabled = !state.busy,
+                            onClick = { vm.openTorrent(items[page].id) },
+                        )
+                    }
                 }
 
                 if (items.size > 1) {
@@ -111,13 +143,22 @@ fun ExclusivesScreen(state: UiState, vm: MainViewModel) {
                     ) {
                         items.indices.forEach { index ->
                             val selected = index == pagerState.currentPage
+                            val indicatorWidth by animateDpAsState(
+                                targetValue = if (selected) 22.dp else 8.dp,
+                                animationSpec = if (reduced) snap() else spring(
+                                    dampingRatio = 0.55f,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                ),
+                                label = "exclusiveIndicator",
+                            )
                             Surface(
                                 color = if (selected) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.outlineVariant,
                                 shape = CircleShape,
                                 modifier = Modifier
                                     .padding(horizontal = 3.dp)
-                                    .size(if (selected) 9.dp else 7.dp),
+                                    .height(8.dp)
+                                    .width(indicatorWidth),
                             ) {}
                         }
                     }
@@ -130,8 +171,10 @@ fun ExclusivesScreen(state: UiState, vm: MainViewModel) {
 @Composable
 private fun ExclusiveCard(item: Exclusive, enabled: Boolean, onClick: () -> Unit) {
     Card(
-        shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxSize().clickable(enabled = enabled, onClick = onClick),
+        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier
+            .fillMaxSize()
+            .bouncyClickable(enabled = enabled, onClick = onClick),
     ) {
         Column(Modifier.fillMaxSize()) {
             // The poster takes the remaining space instead of forcing a fixed 2:3 height,

@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -114,7 +113,7 @@ fun LoginScreen(state: UiState, vm: MainViewModel) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (state.verifying) {
-                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                        ExpressiveLoader(dotSize = 5.dp)
                         Spacer(Modifier.width(8.dp))
                         Text("Verifying sign-in…", style = MaterialTheme.typography.bodySmall)
                     } else {
