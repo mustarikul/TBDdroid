@@ -1,10 +1,13 @@
-package app.tbd.explorer
+package com.torrentbd.app
 
+import android.Manifest
 import android.os.Bundle
 import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -18,9 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -32,11 +34,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,18 +47,19 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import app.tbd.explorer.ui.BrowseScreen
-import app.tbd.explorer.ui.DownloadsScreen
-import app.tbd.explorer.ui.ExclusivesScreen
-import app.tbd.explorer.ui.LoginScreen
-import app.tbd.explorer.ui.MediaDetailScreen
-import app.tbd.explorer.ui.MediaScreen
-import app.tbd.explorer.ui.NoticeBanner
-import app.tbd.explorer.ui.ProfileAvatar
-import app.tbd.explorer.ui.ProfileScreen
-import app.tbd.explorer.ui.SettingsScreen
-import app.tbd.explorer.ui.TbdTheme
-import app.tbd.explorer.ui.TorrentDetailScreen
+import com.torrentbd.app.ui.BrowseScreen
+import com.torrentbd.app.ui.ExclusivesScreen
+import com.torrentbd.app.ui.ForumBoardScreen
+import com.torrentbd.app.ui.ForumTopicScreen
+import com.torrentbd.app.ui.ForumsScreen
+import com.torrentbd.app.ui.HomeTorrentsScreen
+import com.torrentbd.app.ui.LoginScreen
+import com.torrentbd.app.ui.NoticeBanner
+import com.torrentbd.app.ui.ProfileAvatar
+import com.torrentbd.app.ui.ProfileScreen
+import com.torrentbd.app.ui.SettingsScreen
+import com.torrentbd.app.ui.TbdTheme
+import com.torrentbd.app.ui.TorrentDetailScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,20 +80,32 @@ private data class Tab(
 )
 
 private val TABS = listOf(
-    Tab("Movies", Icons.Default.Movie),
-    Tab("Search", Icons.Default.Search),
     Tab("Exclusives", Icons.Default.Star),
-    Tab("Files", Icons.Default.Download),
-    Tab("Settings", Icons.Default.Settings),
+    Tab("Torrents", Icons.Default.Download),
+    Tab("Search", Icons.Default.Search),
+    Tab("Forums", Icons.Default.Forum),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppRoot(vm: MainViewModel) {
     val state = vm.state
-    val detail = state.mediaDetail
     val torrent = state.torrentDetail
     val showProfile = state.showProfile
+    val showSettings = state.showSettings
+    val forumTopic = state.forumTopic
+    val forumBoard = state.forumBoard
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> vm.onStoragePermissionResult(granted) }
+
+    LaunchedEffect(state.storagePermissionRequest) {
+        if (state.storagePermissionRequest) {
+            vm.consumeStoragePermissionRequest()
+            permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
 
     when {
         state.checking -> CenteredBox { CircularProgressIndicator() }
@@ -99,13 +114,22 @@ private fun AppRoot(vm: MainViewModel) {
 
         else -> {
             val goBack: (() -> Unit)? = when {
+                showSettings -> vm::closeSettings
                 showProfile -> vm::closeProfile
                 torrent != null -> vm::closeTorrent
-                detail != null -> vm::closeMedia
+                forumTopic != null -> vm::closeForumTopic
+                forumBoard != null -> vm::closeForumBoard
                 else -> null
             }
 
             BackHandler(enabled = goBack != null) { goBack?.invoke() }
+
+            val heading = when {
+                showProfile -> "My Profile"
+                showSettings -> "Settings"
+                forumTopic != null || forumBoard != null -> state.forumTitle
+                else -> ""
+            }
 
             Scaffold(
                 topBar = {
@@ -116,12 +140,12 @@ private fun AppRoot(vm: MainViewModel) {
                                     painter = painterResource(R.drawable.tbd_banner),
                                     contentDescription = "TorrentBD",
                                     contentScale = ContentScale.Fit,
-                                    modifier = Modifier.height(30.dp),
+                                    modifier = Modifier.height(28.dp),
                                 )
-                                if (showProfile) {
+                                if (heading.isNotBlank()) {
                                     Spacer(Modifier.width(10.dp))
                                     Text(
-                                        text = "My Profile",
+                                        text = heading,
                                         style = MaterialTheme.typography.titleMedium,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -137,9 +161,10 @@ private fun AppRoot(vm: MainViewModel) {
                             }
                         },
                         actions = {
-                            if (!showProfile) {
-                                ProfileBubble(state, vm)
+                            IconButton(onClick = vm::openSettings) {
+                                Icon(Icons.Default.Settings, contentDescription = "Settings")
                             }
+                            ProfileBubble(state, vm)
                         },
                         colors = TopAppBarDefaults.topAppBarColors(
                             containerColor = MaterialTheme.colorScheme.surface,
@@ -147,7 +172,7 @@ private fun AppRoot(vm: MainViewModel) {
                     )
                 },
                 bottomBar = {
-                    if (goBack == null) {
+                    if (goBack == null && !showProfile && !showSettings) {
                         NavigationBar {
                             TABS.forEachIndexed { index, tab ->
                                 NavigationBarItem(
@@ -168,14 +193,15 @@ private fun AppRoot(vm: MainViewModel) {
                         onDismiss = vm::dismissMessage,
                     )
                     when {
+                        showSettings -> SettingsScreen(state, vm)
                         showProfile -> ProfileScreen(state, vm)
                         torrent != null -> TorrentDetailScreen(torrent, state, vm)
-                        detail != null -> MediaDetailScreen(detail, state, vm)
-                        state.tab == 0 -> MediaScreen(state, vm)
-                        state.tab == 1 -> BrowseScreen(state, vm)
-                        state.tab == 2 -> ExclusivesScreen(state, vm)
-                        state.tab == 3 -> DownloadsScreen(state, vm)
-                        else -> SettingsScreen(state, vm)
+                        forumTopic != null -> ForumTopicScreen(state, vm)
+                        forumBoard != null -> ForumBoardScreen(state, vm)
+                        state.tab == 0 -> ExclusivesScreen(state, vm)
+                        state.tab == 1 -> HomeTorrentsScreen(state, vm)
+                        state.tab == 2 -> BrowseScreen(state, vm)
+                        else -> ForumsScreen(state, vm)
                     }
                 }
             }

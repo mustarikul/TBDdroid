@@ -1,4 +1,4 @@
-package app.tbd.explorer.ui
+package com.torrentbd.app.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -34,9 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.tbd.explorer.Exclusive
-import app.tbd.explorer.MainViewModel
-import app.tbd.explorer.UiState
+import com.torrentbd.app.Exclusive
+import com.torrentbd.app.MainViewModel
+import com.torrentbd.app.UiState
 
 /**
  * The home page's "Exclusives" showcase as its own tab: a swipeable deck of cards, one
@@ -131,62 +131,36 @@ fun ExclusivesScreen(state: UiState, vm: MainViewModel) {
 private fun ExclusiveCard(item: Exclusive, enabled: Boolean, onClick: () -> Unit) {
     Card(
         shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick),
+        modifier = Modifier.fillMaxSize().clickable(enabled = enabled, onClick = onClick),
     ) {
-        Column {
+        Column(Modifier.fillMaxSize()) {
+            // The poster takes the remaining space instead of forcing a fixed 2:3 height,
+            // so the title, size and swarm counts always stay inside the card.
             PosterImage(
                 url = item.posterUrl,
-                modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 contentDescription = item.title,
             )
-            Column(Modifier.padding(14.dp)) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp)) {
                 Text(
                     text = item.title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 3,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (item.size.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = item.size,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    StatPill("Seeders", item.seeders.toString(), MaterialTheme.colorScheme.secondaryContainer)
-                    StatPill("Leechers", item.leechers.toString(), MaterialTheme.colorScheme.errorContainer)
-                    StatPill("Completed", item.completed.toString(), MaterialTheme.colorScheme.tertiaryContainer)
-                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = listOfNotNull(
+                        item.size.takeIf { it.isNotBlank() },
+                        "Seeders ${item.seeders}",
+                        "Leechers ${item.leechers}",
+                        "Completed ${item.completed}",
+                    ).joinToString("  ·  "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
-        }
-    }
-}
-
-@Composable
-private fun StatPill(label: String, value: String, container: androidx.compose.ui.graphics.Color) {
-    Surface(color = container, shape = RoundedCornerShape(6.dp)) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Star,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.width(4.dp))
-            Text(
-                text = "$label $value",
-                style = MaterialTheme.typography.labelSmall,
-            )
         }
     }
 }

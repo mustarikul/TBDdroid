@@ -1,4 +1,4 @@
-package app.tbd.explorer.ui
+package com.torrentbd.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,10 +18,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.tbd.explorer.BuildConfig
-import app.tbd.explorer.MainViewModel
-import app.tbd.explorer.Tbd
-import app.tbd.explorer.UiState
+import com.torrentbd.app.BuildConfig
+import com.torrentbd.app.MainViewModel
+import com.torrentbd.app.Tbd
+import com.torrentbd.app.UiState
 
 @Composable
 fun SettingsScreen(state: UiState, vm: MainViewModel) {
@@ -62,8 +62,9 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "Every .torrent file the site gives you carries your personal passkey in its " +
-                        "announce URL. Sharing one hands over your account. Use the Files tab to " +
-                        "send one to your torrent client, not to people.",
+                        "announce URL. Sharing one hands over your account. Downloads are saved " +
+                        "in your phone's public Downloads folder — open one with your torrent " +
+                        "client, and never send it to other people.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -90,7 +91,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 Text("About", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "TBD Explorer ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                    "TBDdroid ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Spacer(Modifier.height(6.dp))

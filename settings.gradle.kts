@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "TorrentBD"
+rootProject.name = "TBDdroid"
 include(":app")

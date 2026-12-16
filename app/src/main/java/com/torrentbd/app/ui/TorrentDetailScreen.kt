@@ -1,4 +1,4 @@
-package app.tbd.explorer.ui
+package com.torrentbd.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -26,9 +26,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.tbd.explorer.MainViewModel
-import app.tbd.explorer.TorrentDetail
-import app.tbd.explorer.UiState
+import com.torrentbd.app.MainViewModel
+import com.torrentbd.app.TorrentDetail
+import com.torrentbd.app.UiState
 
 /** The torrent's own page: stats, the files inside it, and the download button. */
 @Composable

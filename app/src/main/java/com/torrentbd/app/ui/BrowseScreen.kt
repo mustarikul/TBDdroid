@@ -1,4 +1,4 @@
-package app.tbd.explorer.ui
+package com.torrentbd.app.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,10 +38,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.tbd.explorer.MainViewModel
-import app.tbd.explorer.Tbd
-import app.tbd.explorer.Torrent
-import app.tbd.explorer.UiState
+import com.torrentbd.app.MainViewModel
+import com.torrentbd.app.Tbd
+import com.torrentbd.app.Torrent
+import com.torrentbd.app.UiState
 
 @Composable
 fun BrowseScreen(state: UiState, vm: MainViewModel) {
@@ -158,7 +158,7 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(state.items) { torrent ->
-                    TorrentCard(
+                    TorrentResultCard(
                         torrent = torrent,
                         enabled = !state.busy,
                         onClick = { vm.openTorrent(torrent.id) },
@@ -182,75 +182,6 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TorrentCard(
-    torrent: Torrent,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    onDownload: () -> Unit,
-) {
-    Card(colors = CardDefaults.cardColors()) {
-        Row(
-            modifier = Modifier.clickable(onClick = onClick).padding(12.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = torrent.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = listOfNotNull(
-                        torrent.category.takeIf { it.isNotBlank() },
-                        torrent.size.takeIf { it.isNotBlank() },
-                        "S ${torrent.seeders}",
-                        "L ${torrent.leechers}",
-                        "C ${torrent.completed}",
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (torrent.uploader.isNotBlank() || torrent.added.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = listOfNotNull(
-                            torrent.uploader.takeIf { it.isNotBlank() },
-                            torrent.added.takeIf { it.isNotBlank() },
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (torrent.freeleech) {
-                    Spacer(Modifier.height(6.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = MaterialTheme.shapes.small,
-                    ) {
-                        Text(
-                            "FREELEECH",
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                    }
-                }
-            }
-            IconButton(onClick = onDownload, enabled = enabled) {
-                Icon(
-                    Icons.Default.FileDownload,
-                    contentDescription = "Download .torrent",
-                    tint = MaterialTheme.colorScheme.primary,
-                )
             }
         }
     }

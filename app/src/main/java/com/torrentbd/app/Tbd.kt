@@ -1,17 +1,26 @@
-package app.tbd.explorer
+package com.torrentbd.app
 
+import android.content.ContentValues
 import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
 import java.io.File
+import java.io.IOException
 
 /** Endpoints and constants verified against the live site. */
 object Tbd {
     const val BASE = "https://www.torrentbd.net"
     const val LOGIN_PAGE = "$BASE/account-login.php"
     const val ACCOUNT_PAGE = "$BASE/account-details.php"
+    const val ACTIVITY_PAGE = "$BASE/activities.php"
     const val HOME_PAGE = "$BASE/index.php"
+    const val FORUMS_PAGE = "$BASE/forums.php"
     const val AJAX_SEARCH = "/ajsearch.php"
+    const val AJAX_TORRENTS = "/ajgettorrents.php"
 
     /** Required by ajsearch.php; without it the endpoint answers 200 with an empty body. */
     const val SPECIAL_FILTER = "all_torrent"
@@ -27,6 +36,16 @@ object Tbd {
         "E-books" to "E-books",
         "Tutorials" to "Tutorials",
     )
+
+    /** Categories on the home page Torrents block (the site's own names). */
+    val HOME_CATEGORIES = listOf("Movies", "TV", "Games", "Music", "Anime", "E-books", "Tutorials")
+
+    /** Values of the home page's All / Staff Picks / Trending switch. */
+    enum class HomeFilter(val value: String, val label: String) {
+        ALL("All", "All"),
+        STAFF_PICKS("Staff Picks", "Staff Picks"),
+        TRENDING("Trending Weekly", "Trending"),
+    }
 
     /** Values of searchParams[sortBy] from select[name=kuddus_sort_filter]. */
     val SORTS = listOf(
@@ -65,6 +84,12 @@ object Tbd {
 
     fun downloadUrl(id: String): String = "$BASE/download.php?id=$id"
 
+    fun forumUrl(forumId: String): String =
+        "$FORUMS_PAGE?action=viewforum&forumid=$forumId"
+
+    fun forumTopicUrl(topicId: String, page: Int = 1): String =
+        "$FORUMS_PAGE?action=viewtopic&topicid=$topicId" + if (page > 1) "&page=$page" else ""
+
     fun hasSessionCookie(): Boolean = sessionCookie().isNotEmpty()
 
     /** The raw session-cookie header, also usable to detect a fresh sign-in. */
@@ -88,6 +113,50 @@ object Tbd {
 
     fun downloadDir(context: Context): File =
         File(context.getExternalFilesDir(null), "torrents").apply { mkdirs() }
+
+    /**
+     * Writes a .torrent into the phone's public Downloads folder, so it is visible to
+     * torrent clients and file managers. Android 10+ uses MediaStore; older versions use
+     * the public Downloads directory (the activity requests WRITE_EXTERNAL_STORAGE there).
+     */
+    fun saveTorrent(context: Context, name: String, bytes: ByteArray): SavedTorrent {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/x-bittorrent")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IOException("Could not create the file in Downloads")
+            try {
+                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: throw IOException("Could not write to Downloads")
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            } catch (failure: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw failure
+            }
+            return SavedTorrent(name, uri, "Downloads/$name")
+        }
+
+        @Suppress("DEPRECATION")
+        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        if (!dir.exists() && !dir.mkdirs()) throw IOException("Could not create the Downloads folder")
+        var file = File(dir, name)
+        var index = 1
+        while (file.exists()) {
+            val suffix = name.substringAfterLast('.', "")
+            val base = name.removeSuffix(if (suffix.isEmpty()) "" else ".$suffix")
+            file = File(dir, if (suffix.isEmpty()) "$base ($index)" else "$base ($index).$suffix")
+            index++
+        }
+        file.writeBytes(bytes)
+        return SavedTorrent(file.name, Uri.fromFile(file), "Downloads/${file.name}")
+    }
 
     fun looksLikeTorrent(bytes: ByteArray): Boolean {
         if (bytes.isEmpty()) return false
@@ -130,11 +199,10 @@ data class SearchPage(
     val hasNext: Boolean,
 )
 
-data class DownloadItem(
+data class SavedTorrent(
     val name: String,
-    val path: String,
-    val sizeBytes: Long,
-    val modified: Long,
+    val uri: Uri,
+    val location: String,
 )
 
 // ---------------------------------------------------------------- media models
@@ -214,6 +282,86 @@ data class Exclusive(
     val completed: Int,
 )
 
+/** One row from the seeding / leeching tables on activities.php. */
+data class ActivityTorrent(
+    val id: String,
+    val title: String,
+    val size: String,
+    val seedtime: String,
+    val downloaded: String,
+    val uploaded: String,
+    val ratio: String,
+)
+
+/** The site's live Activity counters and the torrents behind them. */
+data class ActivityInfo(
+    val seeding: Int,
+    val leeching: Int,
+    val seedingItems: List<ActivityTorrent> = emptyList(),
+    val leechingItems: List<ActivityTorrent> = emptyList(),
+)
+
+// ---------------------------------------------------------------- forums
+
+/** One row in the forum index's "Latest Forum Topics" table. */
+data class ForumTopicSummary(
+    val id: String,
+    val title: String,
+    val views: String,
+    val replies: String,
+    val lastPost: String,
+    val pinned: Boolean,
+)
+
+/** One section inside a forum group (e.g. "Announcements" under "Forum: TBD"). */
+data class ForumSection(
+    val id: String,
+    val group: String,
+    val title: String,
+    val description: String,
+    val topics: String,
+    val posts: String,
+    val lastActivity: String,
+)
+
+data class ForumGroup(
+    val title: String,
+    val sections: List<ForumSection>,
+)
+
+/** The forums index: latest topics plus every section grouped like the website. */
+data class ForumsPage(
+    val latest: List<ForumTopicSummary>,
+    val groups: List<ForumGroup>,
+)
+
+/** A topic list for one forum section. */
+data class ForumBoard(
+    val id: String,
+    val title: String,
+    val topics: List<ForumTopicSummary>,
+    val page: Int,
+    val hasNext: Boolean,
+)
+
+/** One post inside a forum topic. */
+data class ForumPost(
+    val id: String,
+    val author: String,
+    val rank: String,
+    val posted: String,
+    val body: String,
+    val likes: String,
+)
+
+data class ForumTopicPage(
+    val id: String,
+    val title: String,
+    val posts: List<ForumPost>,
+    val page: Int,
+    val hasNext: Boolean,
+)
+
 /** The signed-in user's card from account-details.php. */
 data class UserProfile(
     val username: String,
@@ -221,6 +369,7 @@ data class UserProfile(
     val avatarUrl: String,
     val rows: List<Pair<String, String>>,
     val extra: List<Pair<String, String>>,
+    val activity: ActivityInfo? = null,
 )
 
 // ---------------------------------------------------------------- parsing
@@ -283,6 +432,118 @@ object TbdParser {
             seeders = digits(row.selectFirst("div[title='Seeders online']")?.text()),
             leechers = digits(row.selectFirst("div[title='Leechers']")?.text()),
             completed = digits(row.selectFirst("div[title='Total completed']")?.text()),
+            uploader = uploader,
+            added = added,
+            freeleech = freeleech,
+        )
+    }
+
+    // ---- home page torrents ----
+
+    /**
+     * The home page's Torrents block is loaded from ajgettorrents.php. Its fragment is
+     * rendered with the same torrent-card/table markup as the catalogue, so the search
+     * parser is tried first and a tolerant row parser is used as a fallback. The fallback
+     * looks for any row that links to torrents-details.php and reads the known labels
+     * (File Size, Seeders online, Leechers, Total completed) before guessing by column.
+     */
+    fun parseHomeTorrents(html: String, page: Int): SearchPage {
+        val doc = Jsoup.parse(html)
+        val search = parseSearch(html, page)
+        if (search.items.isNotEmpty()) return search
+
+        val candidates = LinkedHashSet<Element>()
+        doc.select("tr").forEach { row ->
+            if (row.selectFirst("a[href*='torrents-details.php'], a[href*='download.php']") != null) {
+                candidates += row
+            }
+        }
+        if (candidates.isEmpty()) {
+            doc.select(".clrr, .torrent-item, .torrent-row, li").forEach { row ->
+                if (row.selectFirst("a[href*='torrents-details.php']") != null) candidates += row
+            }
+        }
+
+        val items = candidates.mapNotNull { parseHomeTorrentRow(it) }.distinctBy { it.id }
+
+        val pages = doc.select("[data-paginate-to]").mapNotNull {
+            it.attr("data-paginate-to").toIntOrNull()
+        } + doc.select("a[href*='page=']").mapNotNull {
+            Regex("page=(\\d+)").find(it.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
+        }
+        val total = doc.selectFirst(".kuddus-results-counter")?.text()
+            ?.let { Regex("([\\d,]+)\\s*$").find(it)?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull() }
+            ?: Regex("(?i)(?:of|total)\\s+([\\d,]+)").find(doc.text())
+                ?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+
+        return SearchPage(
+            total = total,
+            items = items,
+            page = page,
+            hasNext = pages.any { it > page },
+        )
+    }
+
+    private fun parseHomeTorrentRow(row: Element): Torrent? {
+        val links = row.select("a[href*='torrents-details.php']")
+        val titleLink = links.maxByOrNull { it.text().trim().length }
+        val downloadHref = row.selectFirst("a[href*='download.php']")?.attr("href").orEmpty()
+        val id = Regex("id=(\\d+)").find(titleLink?.attr("href").orEmpty())?.groupValues?.get(1)
+            ?: Regex("id=(\\d+)").find(downloadHref)?.groupValues?.get(1)
+            ?: return null
+
+        val title = titleLink?.text()?.trim().orEmpty()
+            .ifEmpty { row.selectFirst(".torrent-name, .ttorr-title, .imtt")?.text()?.trim().orEmpty() }
+            .ifEmpty { row.selectFirst("img[alt]")?.attr("alt")?.trim().orEmpty() }
+        if (title.isEmpty()) return null
+
+        val cells = row.children().toList().filter { it.tagName() == "td" }
+        val sizeNode = row.selectFirst("div[title='File Size']")
+            ?: row.selectFirst(".torrent-size, .size")
+        val size = clean(sizeNode?.text())
+            .ifBlank { SIZE.find(row.text())?.value.orEmpty() }
+
+        val uploader = row.selectFirst("div.uploaded-by a")?.text()?.trim().orEmpty()
+            .ifEmpty { row.selectFirst("a[href*='account-details.php']")?.text()?.trim().orEmpty() }
+        val added = row.selectFirst("span.torrent-added-on")?.text()?.trim().orEmpty()
+            .ifEmpty { row.selectFirst("span[title]")?.attr("title").orEmpty() }
+
+        val category = row.selectFirst("img.cat-pic-img")?.attr("title").orEmpty()
+            .ifEmpty {
+                row.select("img").firstOrNull {
+                    val label = it.attr("title").ifBlank { it.attr("alt") }
+                    label.isNotBlank() && !label.contains("free", true) && !label.contains("internal", true)
+                }?.attr("title").orEmpty()
+            }
+        val freeleech = row.select("img").any {
+            it.attr("title").contains("FreeLeech", true) ||
+                it.attr("alt").contains("FL", true) ||
+                it.attr("src").contains("free.gif")
+        }
+
+        val sizeIndex = cells.indexOfFirst { SIZE.containsMatchIn(it.text()) }
+        val numbers = if (sizeIndex >= 0) {
+            cells.drop(sizeIndex + 1).mapNotNull { cell ->
+                clean(cell.text()).filter { it.isDigit() }.takeIf { it.isNotEmpty() }?.toIntOrNull()
+            }
+        } else {
+            cells.takeLast(3).mapNotNull { cell ->
+                clean(cell.text()).filter { it.isDigit() }.takeIf { it.isNotEmpty() }?.toIntOrNull()
+            }
+        }
+
+        val seedNode = row.selectFirst("[title*='Seeders online'], [title*='Seeding'], [title*='Seeders']")
+        val leechNode = row.selectFirst("[title*='Leechers'], [title*='Leeching']")
+        val completedNode = row.selectFirst("[title*='Total completed'], [title*='Completed']")
+
+        return Torrent(
+            id = id,
+            title = title,
+            category = category,
+            size = size,
+            seeders = if (seedNode != null) digits(seedNode.text()) else numbers.getOrNull(0) ?: 0,
+            leechers = if (leechNode != null) digits(leechNode.text()) else numbers.getOrNull(1) ?: 0,
+            completed = if (completedNode != null) digits(completedNode.text()) else numbers.getOrNull(2) ?: 0,
             uploader = uploader,
             added = added,
             freeleech = freeleech,
@@ -609,6 +870,211 @@ object TbdParser {
             avatarUrl = avatar,
             rows = rows,
             extra = extra,
+        )
+    }
+
+    // ---- activity page ----
+
+    /**
+     * activities.php renders the live counters in its section titles:
+     *   "Currently Seeding (13)" / "Currently Leeching (0)"
+     * followed by a simple-data-table with one row per torrent. The account page only
+     * carries "↑ ... ↓ ..." placeholders, so the profile combines both pages.
+     */
+    fun parseActivity(html: String): ActivityInfo {
+        val doc = Jsoup.parse(html)
+
+        fun section(id: String): List<ActivityTorrent> {
+            val heading = doc.selectFirst("#$id") ?: return emptyList()
+            val panel = heading.closest(".card-panel") ?: heading.parent() ?: return emptyList()
+            val table = panel.selectFirst("table") ?: return emptyList()
+            return table.select("tr").drop(1).mapNotNull { row ->
+                val link = row.selectFirst("a.torrent-name") ?: row.selectFirst("a[href*='torrents-details.php']")
+                    ?: return@mapNotNull null
+                val idValue = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                    ?: return@mapNotNull null
+                val cells = row.children().toList().filter { it.tagName() == "td" }
+                val titleCell = cells.firstOrNull()?.text().orEmpty()
+                ActivityTorrent(
+                    id = idValue,
+                    title = clean(link.text()),
+                    size = SIZE.find(titleCell)?.value.orEmpty(),
+                    seedtime = clean(cells.getOrNull(1)?.text()),
+                    downloaded = clean(cells.getOrNull(2)?.text()),
+                    uploaded = clean(cells.getOrNull(3)?.text()),
+                    ratio = clean(cells.getOrNull(4)?.text()),
+                )
+            }
+        }
+
+        val seedingHeading = doc.selectFirst("#seeding")?.text().orEmpty()
+        val leechingHeading = doc.selectFirst("#leeching")?.text().orEmpty()
+        val seedingItems = section("seeding")
+        val leechingItems = section("leeching")
+
+        return ActivityInfo(
+            seeding = Regex("\\((\\d+)\\)").find(seedingHeading)?.groupValues?.get(1)?.toIntOrNull()
+                ?: seedingItems.size,
+            leeching = Regex("\\((\\d+)\\)").find(leechingHeading)?.groupValues?.get(1)?.toIntOrNull()
+                ?: leechingItems.size,
+            seedingItems = seedingItems,
+            leechingItems = leechingItems,
+        )
+    }
+
+    // ---- forums ----
+
+    /**
+     * forums.php is a stack of cards: the first one is "Latest Forum Topics", then one
+     * card per group ("Forum: TBD", "Forum: General discussion", ...). Section links use
+     * forums.php?action=viewforum&forumid=N.
+     */
+    fun parseForums(html: String): ForumsPage {
+        val doc = Jsoup.parse(html)
+        val latestTable = doc.select("table.simple-data-table").firstOrNull { table ->
+            table.selectFirst("a[href*='action=viewtopic']") != null
+        }
+        val latest = latestTable?.select("tr")?.drop(1)?.mapNotNull { parseForumTopicRow(it) }.orEmpty()
+
+        val groups = doc.select(".card-panel").mapNotNull { panel ->
+            val heading = panel.selectFirst(".content-title h6")?.text()?.trim().orEmpty()
+            if (!heading.startsWith("Forum:", ignoreCase = true)) return@mapNotNull null
+            val group = heading.substringAfter(':').trim()
+            val sections = panel.select("table.table-main tbody tr, table.striped tbody tr")
+                .mapNotNull { parseForumSectionRow(it, group) }
+                .distinctBy { it.id }
+            if (sections.isEmpty()) null else ForumGroup(group, sections)
+        }
+
+        return ForumsPage(latest = latest, groups = groups)
+    }
+
+    private fun parseForumTopicRow(row: Element): ForumTopicSummary? {
+        val link = row.selectFirst("a[href*='action=viewtopic']") ?: return null
+        val id = Regex("topicid=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+            ?: return null
+        val title = clean(link.text())
+        if (title.isEmpty()) return null
+        val cells = row.children().toList().filter { it.tagName() == "td" }
+        val pinned = row.select("img[src*='sticky'], img[alt*='Pinned'], img[title*='Pinned']").isNotEmpty()
+        return ForumTopicSummary(
+            id = id,
+            title = title,
+            views = clean(cells.getOrNull(1)?.text()),
+            replies = clean(cells.getOrNull(2)?.text()),
+            lastPost = clean(cells.getOrNull(3)?.text()),
+            pinned = pinned,
+        )
+    }
+
+    private fun parseForumSectionRow(row: Element, group: String): ForumSection? {
+        val link = row.selectFirst("a[href*='action=viewforum']") ?: return null
+        val id = Regex("forumid=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+            ?: return null
+        val title = clean(link.text())
+        if (title.isEmpty()) return null
+        val cells = row.children().toList().filter { it.tagName() == "td" }
+        return ForumSection(
+            id = id,
+            group = group,
+            title = title,
+            description = clean(row.selectFirst(".section-description")?.text()),
+            topics = clean(cells.getOrNull(1)?.text()),
+            posts = clean(cells.getOrNull(2)?.text()),
+            lastActivity = clean(cells.getOrNull(3)?.text()),
+        )
+    }
+
+    /**
+     * A forum section page lists its topics in a table (or striped rows). The parser keys
+     * on viewtopic links and fills the surrounding table cells, so it tolerates both the
+     * current markup and the simpler striped variant.
+     */
+    fun parseForumBoard(html: String, forumId: String, page: Int): ForumBoard {
+        val doc = Jsoup.parse(html)
+        val title = clean(
+            doc.selectFirst(".forum-page-title h6")?.text()
+                ?: doc.selectFirst(".content-title h6")?.text()
+                ?: doc.title().substringBefore(" - "),
+        )
+
+        val topics = LinkedHashSet<Element>()
+        doc.select("tr, .forum-topic-row, .topic-row").forEach { row ->
+            if (row.selectFirst("a[href*='action=viewtopic']") != null) topics += row
+        }
+        val items = topics.mapNotNull { parseForumTopicRow(it) }.distinctBy { it.id }
+
+        val pages = doc.select("a[href*='page=']").mapNotNull {
+            Regex("page=(\\d+)").find(it.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
+        }
+
+        return ForumBoard(
+            id = forumId,
+            title = title,
+            topics = items,
+            page = page,
+            hasNext = pages.any { it > page },
+        )
+    }
+
+    /**
+     * A topic page renders one .post-container per post. The first .posted-by block is the
+     * desktop author column; the mobile duplicate follows it, so only the first link is
+     * used. The post body is the inner .post-body inside .post-body.container.
+     */
+    fun parseForumTopic(html: String, topicId: String, page: Int): ForumTopicPage {
+        val doc = Jsoup.parse(html)
+        val title = clean(
+            doc.selectFirst(".forum-page-title h6")?.text()
+                ?: doc.selectFirst(".content-title h6")?.text()
+                ?: doc.title().substringBefore(" - "),
+        )
+
+        val posts = doc.select(".post-container").mapIndexedNotNull { index, container ->
+            val postId = container.parent()?.id()?.removePrefix("post").orEmpty()
+                .ifBlank { (index + 1).toString() }
+            val authorLink = container.selectFirst(
+                ".posted-by a[href*='account-details'], .posted-by .tbdrank",
+            )
+            val author = clean(authorLink?.selectFirst(".tbdrank")?.text() ?: authorLink?.text())
+            val rank = clean(
+                container.selectFirst(".poster-rank")?.text()
+                    ?: container.selectFirst(".userinfo")?.text(),
+            )
+            val posted = container.selectFirst(".posted-on [data-tooltip]")?.attr("data-tooltip")
+                ?.takeIf { it.isNotBlank() }
+                ?: clean(container.selectFirst(".posted-on")?.text())
+            val bodyNode = container.selectFirst(".post-body .post-body")
+                ?: container.selectFirst(".post-body")
+            val body = bodyNode?.wholeText()
+                ?.replace('\u00A0', ' ')
+                ?.lines()
+                ?.joinToString("\n") { it.trim() }
+                ?.replace(Regex("\n{3,}"), "\n\n")
+                ?.trim()
+                .orEmpty()
+            val likes = clean(container.selectFirst(".likebtn span")?.text())
+            if (author.isEmpty() && body.isEmpty()) return@mapIndexedNotNull null
+            ForumPost(
+                id = postId,
+                author = author,
+                rank = rank,
+                posted = posted,
+                body = body,
+                likes = likes,
+            )
+        }
+
+        val pages = doc.select("a[href*='page=']").mapNotNull {
+            Regex("page=(\\d+)").find(it.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
+        }
+
+        return ForumTopicPage(
+            id = topicId,
+            title = title,
+            posts = posts,
+            page = page,
+            hasNext = pages.any { it > page },
         )
     }
 

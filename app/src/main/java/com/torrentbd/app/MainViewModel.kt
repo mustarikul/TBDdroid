@@ -1,14 +1,17 @@
-package app.tbd.explorer
+package com.torrentbd.app
 
+import android.Manifest
 import android.app.Application
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
-import java.io.File
 
 data class UiState(
     val checking: Boolean = true,
@@ -21,27 +24,40 @@ data class UiState(
     val info: String? = null,
     val tab: Int = 0,
 
-    // catalogue
-    val kind: Tbd.MediaKind = Tbd.MediaKind.MOVIE,
-    val module: Tbd.MediaModule = Tbd.MediaModule.RECENT,
-    val media: List<MediaItem> = emptyList(),
-    val mediaPage: Int = 1,
-    val mediaHasNext: Boolean = false,
-    val mediaLoading: Boolean = false,
-
     // exclusives carousel from the home page
     val exclusives: List<Exclusive> = emptyList(),
     val exclusivesLoading: Boolean = false,
     val exclusivesLoaded: Boolean = false,
 
-    // detail screens
-    val mediaDetail: MediaDetail? = null,
+    // home page Torrents block
+    val homeTorrents: List<Torrent> = emptyList(),
+    val homeLoading: Boolean = false,
+    val homeFilter: Tbd.HomeFilter = Tbd.HomeFilter.ALL,
+    val homeCategories: Set<String> = emptySet(),
+    val homePage: Int = 1,
+    val homeHasNext: Boolean = false,
+    val homeLoaded: Boolean = false,
+
+    // torrent details
     val torrentDetail: TorrentDetail? = null,
 
     // account
     val profile: UserProfile? = null,
     val profileLoading: Boolean = false,
     val showProfile: Boolean = false,
+    val showSettings: Boolean = false,
+
+    // forums
+    val forums: ForumsPage? = null,
+    val forumsLoading: Boolean = false,
+    val forumsLoaded: Boolean = false,
+    val forumBoard: ForumBoard? = null,
+    val forumBoardLoading: Boolean = false,
+    val forumTopic: ForumTopicPage? = null,
+    val forumTopicLoading: Boolean = false,
+    val forumTitle: String = "",
+    val forumId: String = "",
+    val forumTopicId: String = "",
 
     // search
     val query: String = "",
@@ -56,8 +72,8 @@ data class UiState(
     val hasNext: Boolean = false,
     val searched: Boolean = false,
 
-    // files
-    val downloads: List<DownloadItem> = emptyList(),
+    // one-shot request for WRITE_EXTERNAL_STORAGE on Android 8/9
+    val storagePermissionRequest: Boolean = false,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -70,18 +86,19 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Guards against several failed requests bouncing to the login screen at once. */
     private var checkingAuth = false
     private var lastLoginCheck = 0L
+    private var pendingDownload: Pair<String, String>? = null
 
     init {
-        refreshDownloads()
         if (session.hasSession()) {
             viewModelScope.launch {
                 val ok = runCatching { session.verifySignedIn() }.getOrDefault(false)
-                if (ok) {
-                    state = state.copy(checking = false, signedIn = true, showAuth = false)
-                    loadMedia(reset = true)
-                    loadProfile()
-                } else {
-                    state = state.copy(checking = false, signedIn = false, showAuth = true, authMessage = null)
+                if (ok) enterApp() else {
+                    state = state.copy(
+                        checking = false,
+                        signedIn = false,
+                        showAuth = true,
+                        authMessage = null,
+                    )
                 }
             }
         } else {
@@ -120,18 +137,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val ok = runCatching { session.verifySignedIn() }.getOrDefault(false)
             if (ok) {
-                state = state.copy(
-                    verifying = false,
-                    showAuth = false,
-                    signedIn = true,
-                    checking = false,
-                    authMessage = null,
-                    error = null,
-                    info = null,
-                )
-                loadMedia(reset = true)
-                loadProfile()
-                if (state.tab == 2) loadExclusives()
+                enterApp()
             } else {
                 state = state.copy(
                     verifying = false,
@@ -146,6 +152,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Kept for the Continue button in the login screen. */
     fun onWebSignedIn() = verifyLogin(manual = true)
 
+    private fun enterApp() {
+        state = state.copy(
+            verifying = false,
+            showAuth = false,
+            signedIn = true,
+            checking = false,
+            authMessage = null,
+            error = null,
+            info = null,
+            tab = 0,
+        )
+        loadExclusives()
+        loadHomeTorrents(reset = true)
+        loadProfile()
+    }
+
     fun openAuth() {
         state = state.copy(showAuth = true, error = null, authMessage = null)
     }
@@ -157,94 +179,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun signOut() {
         viewModelScope.launch {
             session.signOut()
-            state = UiState(checking = false, showAuth = true, downloads = state.downloads)
-            refreshDownloads()
+            state = UiState(checking = false, showAuth = true)
         }
     }
 
-    // ---------------------------------------------------------------- catalogue
+    // ---------------------------------------------------------------- tabs
 
     fun selectTab(index: Int) {
-        state = state.copy(tab = index)
+        if (state.tab == index) {
+            when (index) {
+                0 -> loadExclusives(force = true)
+                1 -> loadHomeTorrents(reset = true)
+                3 -> loadForums(force = true)
+            }
+            return
+        }
+        state = state.copy(
+            tab = index,
+            showProfile = false,
+            showSettings = false,
+        )
         when (index) {
-            2 -> loadExclusives()
-            3 -> refreshDownloads()
+            0 -> loadExclusives()
+            1 -> loadHomeTorrents(reset = state.homeTorrents.isEmpty())
+            3 -> loadForums()
         }
-    }
-
-    fun selectKind(kind: Tbd.MediaKind) {
-        if (kind == state.kind) return
-        state = state.copy(kind = kind, mediaDetail = null, torrentDetail = null)
-        loadMedia(reset = true)
-    }
-
-    fun selectModule(module: Tbd.MediaModule) {
-        if (module == state.module) return
-        state = state.copy(module = module)
-        loadMedia(reset = true)
-    }
-
-    fun loadMedia(reset: Boolean = true) {
-        if (state.mediaLoading) return
-        if (!reset && !state.mediaHasNext) return
-
-        val page = if (reset) 1 else state.mediaPage + 1
-        state = state.copy(mediaLoading = true, error = null)
-        if (reset) {
-            state = state.copy(media = emptyList(), mediaPage = 1, mediaHasNext = false)
-        }
-
-        viewModelScope.launch {
-            runCatching { session.media(state.kind, state.module, page) }
-                .onSuccess { result ->
-                    state = state.copy(
-                        mediaLoading = false,
-                        media = if (reset) result.items else (state.media + result.items).distinctBy { it.id },
-                        mediaPage = result.page,
-                        mediaHasNext = result.hasNext,
-                        signedIn = true,
-                        showAuth = false,
-                    )
-                }
-                .onFailure { failure ->
-                    state = state.copy(mediaLoading = false)
-                    report(failure)
-                }
-        }
-    }
-
-    fun openMedia(item: MediaItem) {
-        if (state.busy || state.mediaLoading) return
-        state = state.copy(mediaLoading = true, error = null)
-        viewModelScope.launch {
-            runCatching { session.mediaDetail(state.kind, item.id) }
-                .onSuccess { detail -> state = state.copy(mediaLoading = false, mediaDetail = detail) }
-                .onFailure { failure ->
-                    state = state.copy(mediaLoading = false)
-                    report(failure)
-                }
-        }
-    }
-
-    fun closeMedia() {
-        state = state.copy(mediaDetail = null, torrentDetail = null)
-    }
-
-    fun openTorrent(id: String) {
-        if (state.busy) return
-        state = state.copy(busy = true, error = null)
-        viewModelScope.launch {
-            runCatching { session.torrentDetail(id) }
-                .onSuccess { detail -> state = state.copy(busy = false, torrentDetail = detail) }
-                .onFailure { failure ->
-                    state = state.copy(busy = false)
-                    report(failure)
-                }
-        }
-    }
-
-    fun closeTorrent() {
-        state = state.copy(torrentDetail = null)
     }
 
     // ---------------------------------------------------------------- exclusives
@@ -269,6 +228,83 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------------------------------------------------------------- home torrents
+
+    fun setHomeFilter(filter: Tbd.HomeFilter) {
+        if (state.homeFilter == filter) return
+        state = state.copy(homeFilter = filter)
+        loadHomeTorrents(reset = true)
+    }
+
+    fun setHomeCategory(category: String) {
+        val next = when {
+            category.isBlank() -> emptySet()
+            category in state.homeCategories -> state.homeCategories - category
+            else -> state.homeCategories + category
+        }
+        if (next == state.homeCategories) return
+        state = state.copy(homeCategories = next)
+        loadHomeTorrents(reset = true)
+    }
+
+    fun loadHomeTorrents(reset: Boolean = true) {
+        if (state.homeLoading) return
+        if (!reset && !state.homeHasNext) return
+
+        val page = if (reset) 1 else state.homePage + 1
+        val filter = state.homeFilter
+        val categories = state.homeCategories
+        state = state.copy(
+            homeLoading = true,
+            error = null,
+            homeTorrents = if (reset) emptyList() else state.homeTorrents,
+            homePage = if (reset) 1 else state.homePage,
+            homeHasNext = if (reset) false else state.homeHasNext,
+        )
+
+        viewModelScope.launch {
+            runCatching { session.homeTorrents(filter, categories, page) }
+                .onSuccess { result ->
+                    // Ignore a slow response for a filter the user already switched away from.
+                    if (filter != state.homeFilter || categories != state.homeCategories) {
+                        state = state.copy(homeLoading = false)
+                        return@onSuccess
+                    }
+                    state = state.copy(
+                        homeLoading = false,
+                        homeTorrents = if (reset) result.items
+                        else (state.homeTorrents + result.items).distinctBy { it.id },
+                        homePage = result.page,
+                        homeHasNext = result.hasNext,
+                        homeLoaded = true,
+                    )
+                }
+                .onFailure { failure ->
+                    state = state.copy(homeLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    // ---------------------------------------------------------------- torrent details
+
+    fun openTorrent(id: String) {
+        if (state.busy) return
+        state = state.copy(busy = true, error = null)
+        viewModelScope.launch {
+            runCatching { session.torrentDetail(id) }
+                .onSuccess { detail -> state = state.copy(busy = false, torrentDetail = detail) }
+                .onFailure { failure ->
+                    state = state.copy(busy = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun closeTorrent() {
+        state = state.copy(torrentDetail = null)
+    }
+
     // ---------------------------------------------------------------- account
 
     fun loadProfile(force: Boolean = false) {
@@ -288,12 +324,115 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openProfile() {
-        state = state.copy(showProfile = true, error = null)
+        state = state.copy(showProfile = true, showSettings = false, error = null)
         loadProfile(force = true)
     }
 
     fun closeProfile() {
         state = state.copy(showProfile = false)
+    }
+
+    fun openSettings() {
+        state = state.copy(showSettings = true, showProfile = false, error = null)
+    }
+
+    fun closeSettings() {
+        state = state.copy(showSettings = false)
+    }
+
+    // ---------------------------------------------------------------- forums
+
+    fun loadForums(force: Boolean = false) {
+        if (state.forumsLoading) return
+        if (!force && state.forumsLoaded && state.forums != null) return
+        state = state.copy(forumsLoading = true, error = null)
+        viewModelScope.launch {
+            runCatching { session.forums() }
+                .onSuccess { page ->
+                    state = state.copy(
+                        forums = page,
+                        forumsLoading = false,
+                        forumsLoaded = true,
+                    )
+                }
+                .onFailure { failure ->
+                    state = state.copy(forumsLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun openForum(id: String, title: String) {
+        state = state.copy(
+            forumTopic = null,
+            forumBoard = null,
+            forumBoardLoading = true,
+            forumTitle = title,
+            forumId = id,
+            error = null,
+        )
+        viewModelScope.launch {
+            runCatching { session.forumBoard(id) }
+                .onSuccess { board ->
+                    if (state.forumId != id) return@onSuccess
+                    state = state.copy(forumBoard = board, forumBoardLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(forumBoardLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun closeForumBoard() {
+        state = state.copy(
+            forumBoard = null,
+            forumTopic = null,
+            forumBoardLoading = false,
+            forumTitle = "",
+            forumId = "",
+            forumTopicId = "",
+        )
+    }
+
+    fun openForumTopic(id: String, title: String) {
+        state = state.copy(
+            forumTopic = null,
+            forumTopicLoading = true,
+            forumTitle = title,
+            forumTopicId = id,
+            error = null,
+        )
+        viewModelScope.launch {
+            runCatching { session.forumTopic(id) }
+                .onSuccess { topic ->
+                    if (state.forumTopicId != id) return@onSuccess
+                    state = state.copy(forumTopic = topic, forumTopicLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(forumTopicLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun closeForumTopic() {
+        state = state.copy(
+            forumTopic = null,
+            forumTopicLoading = false,
+            forumTopicId = "",
+            forumTitle = state.forumBoard?.title.orEmpty(),
+        )
+    }
+
+    fun retryForumBoard() {
+        val id = state.forumId
+        if (id.isNotBlank()) openForum(id, state.forumTitle)
+    }
+
+    fun retryForumTopic() {
+        val id = state.forumTopicId
+        if (id.isNotBlank()) openForumTopic(id, state.forumTitle)
     }
 
     // ---------------------------------------------------------------- search
@@ -373,39 +512,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun download(id: String, title: String) {
         if (state.busy) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(
+                getApplication(),
+                Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingDownload = id to title
+            state = state.copy(
+                storagePermissionRequest = true,
+                info = "Allow storage access to save the .torrent in your Downloads folder.",
+            )
+            return
+        }
+        doDownload(id, title)
+    }
+
+    fun consumeStoragePermissionRequest() {
+        state = state.copy(storagePermissionRequest = false)
+    }
+
+    fun onStoragePermissionResult(granted: Boolean) {
+        val pending = pendingDownload
+        pendingDownload = null
+        state = state.copy(storagePermissionRequest = false)
+        if (granted && pending != null) {
+            doDownload(pending.first, pending.second)
+        } else if (!granted) {
+            state = state.copy(
+                error = "Storage permission was denied, so the file could not be saved to Downloads.",
+            )
+        }
+    }
+
+    private fun doDownload(id: String, title: String) {
+        if (state.busy) return
         state = state.copy(busy = true, error = null, info = null)
         viewModelScope.launch {
             runCatching { session.download(id, title) }
-                .onSuccess { file ->
-                    state = state.copy(busy = false, info = "Saved ${file.name}")
-                    refreshDownloads()
+                .onSuccess { saved ->
+                    state = state.copy(busy = false, info = "Saved to ${saved.location}")
                 }
                 .onFailure { failure ->
                     state = state.copy(busy = false, error = "Download failed: ${failure.message}")
                 }
         }
-    }
-
-    fun refreshDownloads() {
-        val dir = Tbd.downloadDir(getApplication<Application>())
-        val files = (dir.listFiles() ?: emptyArray())
-            .filter { it.isFile && it.name.endsWith(".torrent", ignoreCase = true) }
-            .sortedByDescending { it.lastModified() }
-            .map {
-                DownloadItem(
-                    name = it.name,
-                    path = it.absolutePath,
-                    sizeBytes = it.length(),
-                    modified = it.lastModified(),
-                )
-            }
-        state = state.copy(downloads = files)
-    }
-
-    fun deleteDownload(item: DownloadItem) {
-        runCatching { File(item.path).delete() }
-        refreshDownloads()
-        state = state.copy(info = "Deleted ${item.name}")
     }
 
     fun dismissMessage() {
@@ -439,9 +590,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     verifying = false,
                     authMessage = "Sign in again to continue.",
                     error = "Your session expired. Sign in again.",
-                    mediaDetail = null,
                     torrentDetail = null,
                     showProfile = false,
+                    showSettings = false,
                 )
             }
         }

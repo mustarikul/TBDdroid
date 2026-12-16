@@ -1,4 +1,4 @@
-package app.tbd.explorer.ui
+package com.torrentbd.app.ui
 
 import android.webkit.CookieManager
 import android.webkit.WebSettings
@@ -32,9 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import app.tbd.explorer.MainViewModel
-import app.tbd.explorer.Tbd
-import app.tbd.explorer.UiState
+import com.torrentbd.app.MainViewModel
+import com.torrentbd.app.Tbd
+import com.torrentbd.app.UiState
 import kotlinx.coroutines.delay
 
 /**

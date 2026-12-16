@@ -1,6 +1,7 @@
-package app.tbd.explorer.ui
+package com.torrentbd.app.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,10 +33,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import app.tbd.explorer.MainViewModel
-import app.tbd.explorer.TbdImages
-import app.tbd.explorer.UiState
-import app.tbd.explorer.UserProfile
+import com.torrentbd.app.MainViewModel
+import com.torrentbd.app.TbdImages
+import com.torrentbd.app.UiState
+import com.torrentbd.app.UserProfile
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 
@@ -66,12 +67,12 @@ fun ProfileScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        else -> ProfileContent(profile, state)
+        else -> ProfileContent(profile, state, vm)
     }
 }
 
 @Composable
-private fun ProfileContent(profile: UserProfile, state: UiState) {
+private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewModel) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -122,6 +123,14 @@ private fun ProfileContent(profile: UserProfile, state: UiState) {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         profile.rows.forEach { (label, value) ->
+                            val shown = if (
+                                label.equals("Activity", ignoreCase = true) &&
+                                profile.activity != null
+                            ) {
+                                "↑ ${profile.activity.seeding}    ↓ ${profile.activity.leeching}"
+                            } else {
+                                value
+                            }
                             Row(verticalAlignment = Alignment.Top) {
                                 Text(
                                     text = label,
@@ -130,11 +139,84 @@ private fun ProfileContent(profile: UserProfile, state: UiState) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    text = value,
+                                    text = shown,
                                     modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
                                 )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        profile.activity?.let { activity ->
+            item {
+                Card {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "Activity",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            TextButton(
+                                onClick = { vm.loadProfile(force = true) },
+                                enabled = !state.profileLoading,
+                            ) { Text(if (state.profileLoading) "Refreshing…" else "Refresh") }
+                        }
+
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ActivityCounter(
+                                label = "Seeding",
+                                value = activity.seeding,
+                                modifier = Modifier.weight(1f),
+                                container = MaterialTheme.colorScheme.secondaryContainer,
+                            )
+                            ActivityCounter(
+                                label = "Leeching",
+                                value = activity.leeching,
+                                modifier = Modifier.weight(1f),
+                                container = MaterialTheme.colorScheme.errorContainer,
+                            )
+                        }
+
+                        val items = activity.seedingItems + activity.leechingItems
+                        if (items.isEmpty()) {
+                            Text(
+                                text = "No torrents are seeding or downloading right now.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            items.take(8).forEach { torrent ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { vm.openTorrent(torrent.id) }
+                                        .padding(vertical = 3.dp),
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Text(
+                                        text = torrent.title,
+                                        modifier = Modifier.weight(1f),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2,
+                                    )
+                                    if (torrent.size.isNotBlank()) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = torrent.size,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -172,6 +254,25 @@ private fun ProfileContent(profile: UserProfile, state: UiState) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ActivityCounter(
+    label: String,
+    value: Int,
+    modifier: Modifier = Modifier,
+    container: androidx.compose.ui.graphics.Color,
+) {
+    Surface(color = container, shape = MaterialTheme.shapes.small, modifier = modifier) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Text(label, style = MaterialTheme.typography.labelSmall)
+            Text(
+                text = value.toString(),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }

@@ -1,4 +1,4 @@
-package app.tbd.explorer
+package com.torrentbd.app
 
 import android.content.Context
 import android.webkit.CookieManager
@@ -15,7 +15,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.File
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -92,7 +91,56 @@ class TbdSession(context: Context) {
 
     suspend fun account(): UserProfile {
         val html = getHtml(Tbd.ACCOUNT_PAGE)
-        return TbdParser.parseAccount(html)
+        val profile = TbdParser.parseAccount(html)
+        val activity = runCatching {
+            TbdParser.parseActivity(getHtml(Tbd.ACTIVITY_PAGE))
+        }.getOrNull()
+        return profile.copy(activity = activity)
+    }
+
+    /** The home page's Torrents block, fetched from the same endpoint its own JS uses. */
+    suspend fun homeTorrents(
+        filter: Tbd.HomeFilter,
+        categories: Set<String>,
+        page: Int,
+    ): SearchPage {
+        val fields = mutableListOf(
+            "page" to page.toString(),
+            "origin" to "home",
+            "sortBy" to "",
+            "order" to "",
+            "query" to "",
+            "fl" to "false",
+            "intRelease" to "false",
+            "active" to "false",
+            "spCat" to "",
+            "sf" to filter.value,
+            "initialList" to if (page == 1) "1" else "0",
+            "uid" to "",
+            "count" to "",
+            "mto" to "false",
+        )
+        categories.forEach { category -> fields += "categories[]" to category }
+
+        val html = postForm(Tbd.AJAX_TORRENTS, fields, Tbd.HOME_PAGE)
+        return TbdParser.parseHomeTorrents(html, page)
+    }
+
+    // ---------------------------------------------------------------- forums
+
+    suspend fun forums(): ForumsPage {
+        val html = getHtml(Tbd.FORUMS_PAGE)
+        return TbdParser.parseForums(html)
+    }
+
+    suspend fun forumBoard(forumId: String, page: Int = 1): ForumBoard {
+        val html = getHtml(Tbd.forumUrl(forumId))
+        return TbdParser.parseForumBoard(html, forumId, page)
+    }
+
+    suspend fun forumTopic(topicId: String, page: Int = 1): ForumTopicPage {
+        val html = getHtml(Tbd.forumTopicUrl(topicId, page))
+        return TbdParser.parseForumTopic(html, topicId, page)
     }
 
     // ---------------------------------------------------------------- search
@@ -126,7 +174,7 @@ class TbdSession(context: Context) {
     // ---------------------------------------------------------------- download
 
     /** Fetches the .torrent file only. Never touches swarm traffic. */
-    suspend fun download(id: String, title: String): File = withContext(Dispatchers.IO) {
+    suspend fun download(id: String, title: String): SavedTorrent = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(Tbd.downloadUrl(id))
             .header("Referer", Tbd.torrentDetailUrl(id))
@@ -152,9 +200,7 @@ class TbdSession(context: Context) {
                 ?.takeIf { it.isNotEmpty() }
 
             val name = Tbd.fileName(suggested ?: title, id)
-            val file = File(Tbd.downloadDir(appContext), name)
-            file.writeBytes(bytes)
-            file
+            Tbd.saveTorrent(appContext, name, bytes)
         }
     }
 

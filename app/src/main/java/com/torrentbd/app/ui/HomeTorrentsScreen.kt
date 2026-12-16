@@ -1,0 +1,173 @@
+package com.torrentbd.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.torrentbd.app.MainViewModel
+import com.torrentbd.app.Tbd
+import com.torrentbd.app.UiState
+
+/**
+ * The Torrents tab mirrors the website's own home-page block: All / Staff Picks / Trending,
+ * category filters, a paged list and the search shortcut.
+ */
+@Composable
+fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Torrents",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = { vm.selectTab(2) }) {
+                Icon(Icons.Default.Search, contentDescription = "Search torrents")
+            }
+        }
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(Tbd.HomeFilter.values().toList()) { filter ->
+                FilterChip(
+                    selected = state.homeFilter == filter,
+                    onClick = { vm.setHomeFilter(filter) },
+                    label = { Text(filter.label) },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(4.dp))
+
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                FilterChip(
+                    selected = state.homeCategories.isEmpty(),
+                    onClick = { vm.setHomeCategory("") },
+                    label = { Text("All categories") },
+                )
+            }
+            items(Tbd.HOME_CATEGORIES) { category ->
+                FilterChip(
+                    selected = category in state.homeCategories,
+                    onClick = { vm.setHomeCategory(category) },
+                    label = { Text(category) },
+                )
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        when {
+            state.homeLoading && state.homeTorrents.isEmpty() -> {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            }
+
+            state.homeTorrents.isEmpty() -> {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(32.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = state.error ?: "No torrents on this page. Try another filter.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = { vm.loadHomeTorrents(reset = true) },
+                        enabled = !state.homeLoading,
+                    ) { Text("Retry") }
+                }
+            }
+
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "Page ${state.homePage} · ${state.homeTorrents.size} shown",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (state.homeLoading) {
+                                CircularProgressIndicator(
+                                    Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                            }
+                        }
+                    }
+                    items(state.homeTorrents, key = { it.id }) { torrent ->
+                        TorrentResultCard(
+                            torrent = torrent,
+                            enabled = !state.busy,
+                            onClick = { vm.openTorrent(torrent.id) },
+                            onDownload = { vm.download(torrent.id, torrent.title) },
+                        )
+                    }
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(
+                                onClick = { vm.loadHomeTorrents(reset = false) },
+                                enabled = state.homeHasNext && !state.homeLoading,
+                            ) {
+                                Text(if (state.homeHasNext) "Load next page" else "End of list")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

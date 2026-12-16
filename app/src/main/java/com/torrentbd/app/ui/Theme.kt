@@ -1,4 +1,4 @@
-package app.tbd.explorer.ui
+package com.torrentbd.app.ui
 
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
