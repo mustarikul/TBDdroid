@@ -116,22 +116,23 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
             )
         }
 
-        NoticeBanner(state.error, state.info, vm::dismissMessage)
+        when {
+            state.busy && state.items.isEmpty() -> LoadingScreen("Searching…")
 
-            if (state.items.isEmpty()) {
-            Column(
+            state.items.isEmpty() -> Column(
                 modifier = Modifier.fillMaxSize().padding(32.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     if (state.searched) "Nothing found. Try a different search or filter."
-                    else "Loading the newest torrents…",
+                    else "Search for torrents or pick a filter.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-        } else {
+
+            else -> {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -161,6 +162,7 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                         enabled = !state.busy,
                         onClick = { vm.openTorrent(torrent.id) },
                         onDownload = { vm.download(torrent.id, torrent.title) },
+                        downloading = state.busy && state.downloadingId == torrent.id,
                         modifier = Modifier.staggeredAppear(index),
                     )
                 }
@@ -181,6 +183,7 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                         }
                     }
                 }
+            }
             }
         }
     }

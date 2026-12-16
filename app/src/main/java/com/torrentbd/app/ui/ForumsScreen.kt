@@ -44,9 +44,7 @@ fun ForumsScreen(state: UiState, vm: MainViewModel) {
     val forums = state.forums
     when {
         forums == null && state.forumsLoading -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                ExpressiveLoader()
-            }
+            LoadingScreen("Loading forums…")
         }
 
         forums == null -> {
@@ -134,9 +132,7 @@ fun ForumBoardScreen(
 ) {
     when {
         board == null && state.forumBoardLoading -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                ExpressiveLoader()
-            }
+            LoadingScreen("Loading topics…")
         }
 
         board == null -> {
@@ -221,9 +217,7 @@ fun ForumTopicScreen(
 ) {
     when {
         topic == null && state.forumTopicLoading -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                ExpressiveLoader()
-            }
+            LoadingScreen("Loading posts…")
         }
 
         topic == null -> {

@@ -11,14 +11,13 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -75,6 +74,7 @@ import com.torrentbd.app.ui.ForumBoardScreen
 import com.torrentbd.app.ui.ForumTopicScreen
 import com.torrentbd.app.ui.ForumsScreen
 import com.torrentbd.app.ui.HomeTorrentsScreen
+import com.torrentbd.app.ui.LoadingScreen
 import com.torrentbd.app.ui.LoginScreen
 import com.torrentbd.app.ui.NoticeBanner
 import com.torrentbd.app.ui.ProfileAvatar
@@ -118,18 +118,18 @@ private sealed interface Route {
     data class Tab(val index: Int) : Route
     data object Profile : Route
     data object Settings : Route
-    data class Torrent(val detail: TorrentDetail) : Route
-    data class Board(val board: ForumBoard) : Route
-    data class Topic(val topic: ForumTopicPage) : Route
+    data class Torrent(val detail: TorrentDetail?, val id: String) : Route
+    data class Board(val board: ForumBoard?, val id: String) : Route
+    data class Topic(val topic: ForumTopicPage?, val id: String) : Route
 }
 
 private fun routeKey(route: Route): String = when (route) {
     is Route.Tab -> "tab:${route.index}"
     Route.Profile -> "profile"
     Route.Settings -> "settings"
-    is Route.Torrent -> "torrent:${route.detail.id}"
-    is Route.Board -> "board:${route.board.id}"
-    is Route.Topic -> "topic:${route.topic.id}"
+    is Route.Torrent -> "torrent:${route.id}"
+    is Route.Board -> "board:${route.id}"
+    is Route.Topic -> "topic:${route.id}"
 }
 
 private fun routeRank(route: Route): Int = when (route) {
@@ -155,19 +155,20 @@ private fun AppRoot(vm: MainViewModel) {
     }
 
     when {
-        state.checking -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            ExpressiveLoader()
-        }
+        state.checking -> LoadingScreen("Checking your session…")
 
         !state.signedIn || state.showAuth -> LoginScreen(state = state, vm = vm)
 
         else -> {
             val route: Route = when {
                 state.showSettings -> Route.Settings
+                state.torrentDetailId.isNotBlank() ->
+                    Route.Torrent(state.torrentDetail, state.torrentDetailId)
+                state.forumTopicId.isNotBlank() ->
+                    Route.Topic(state.forumTopic, state.forumTopicId)
+                state.forumId.isNotBlank() ->
+                    Route.Board(state.forumBoard, state.forumId)
                 state.showProfile -> Route.Profile
-                state.torrentDetail != null -> Route.Torrent(state.torrentDetail)
-                state.forumTopic != null -> Route.Topic(state.forumTopic)
-                state.forumBoard != null -> Route.Board(state.forumBoard)
                 else -> Route.Tab(state.tab)
             }
 
@@ -214,25 +215,14 @@ private fun AppRoot(vm: MainViewModel) {
                                     contentScale = ContentScale.Fit,
                                     modifier = Modifier.height(28.dp),
                                 )
-                                AnimatedContent(
-                                    targetState = heading,
-                                    transitionSpec = {
-                                        fadeIn(tween(if (reduced) 0 else 180)) togetherWith
-                                            fadeOut(tween(if (reduced) 0 else 100))
-                                    },
-                                    label = "heading",
-                                ) { text ->
-                                    if (text.isNotBlank()) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Spacer(Modifier.width(10.dp))
-                                            Text(
-                                                text = text,
-                                                style = MaterialTheme.typography.titleMedium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
+                                if (heading.isNotBlank()) {
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        text = heading,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         },
@@ -280,23 +270,10 @@ private fun AppRoot(vm: MainViewModel) {
                     )
                 },
                 bottomBar = {
-                    AnimatedVisibility(
-                        visible = route is Route.Tab,
-                        enter = slideInVertically(
-                            animationSpec = spring(
-                                dampingRatio = 0.82f,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
-                            initialOffsetY = { it },
-                        ) + fadeIn(tween(if (reduced) 0 else 160)),
-                        exit = slideOutVertically(
-                            animationSpec = spring(
-                                dampingRatio = 0.9f,
-                                stiffness = Spring.StiffnessMedium,
-                            ),
-                            targetOffsetY = { it },
-                        ) + fadeOut(tween(if (reduced) 0 else 110)),
-                    ) {
+                    // Switched with the route instead of animating its height: an animated
+                    // bar changes the body's bottom padding and makes every screen jump
+                    // while it opens.
+                    if (route is Route.Tab) {
                         NavigationBar {
                             TABS.forEachIndexed { index, tab ->
                                 NavigationBarItem(
@@ -311,37 +288,34 @@ private fun AppRoot(vm: MainViewModel) {
                     }
                 },
             ) { padding ->
-                Column(Modifier.padding(padding).fillMaxSize()) {
-                    NoticeBanner(
-                        error = state.error,
-                        info = state.info,
-                        onDismiss = vm::dismissMessage,
-                    )
+                Box(Modifier.padding(padding).fillMaxSize()) {
                     AnimatedContent(
                         targetState = route,
                         contentKey = { routeKey(it) },
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
                             val forward = routeRank(targetState) >= routeRank(initialState)
                             if (reduced) {
                                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                             } else {
-                                val spatial = spring<androidx.compose.ui.unit.IntOffset>(
-                                    dampingRatio = 0.8f,
-                                    stiffness = 380f,
-                                )
                                 val enter = slideInHorizontally(
-                                    animationSpec = spatial,
+                                    animationSpec = tween(
+                                        durationMillis = 220,
+                                        easing = FastOutSlowInEasing,
+                                    ),
                                     initialOffsetX = { width ->
-                                        if (forward) width / 10 else -width / 10
+                                        if (forward) width / 12 else -width / 12
                                     },
-                                ) + fadeIn(tween(160))
+                                ) + fadeIn(tween(150))
                                 val exit = slideOutHorizontally(
-                                    animationSpec = spatial,
+                                    animationSpec = tween(
+                                        durationMillis = 180,
+                                        easing = FastOutSlowInEasing,
+                                    ),
                                     targetOffsetX = { width ->
-                                        if (forward) -width / 14 else width / 14
+                                        if (forward) -width / 16 else width / 16
                                     },
-                                ) + fadeOut(tween(110))
+                                ) + fadeOut(tween(120))
                                 enter togetherWith exit
                             }
                         },
@@ -361,6 +335,14 @@ private fun AppRoot(vm: MainViewModel) {
                             }
                         }
                     }
+                    // Floating over the body instead of taking layout space, so showing
+                    // or dismissing a notice never pushes the screen contents around.
+                    NoticeBanner(
+                        error = state.error,
+                        info = state.info,
+                        onDismiss = vm::dismissMessage,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
                 }
             }
         }

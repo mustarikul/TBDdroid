@@ -78,6 +78,7 @@ fun TorrentResultCard(
     onClick: () -> Unit,
     onDownload: () -> Unit,
     modifier: Modifier = Modifier,
+    downloading: Boolean = false,
 ) {
     Card(
         modifier
@@ -141,11 +142,15 @@ fun TorrentResultCard(
                 }
             }
             IconButton(onClick = onDownload, enabled = enabled) {
-                Icon(
-                    Icons.Default.FileDownload,
-                    contentDescription = "Download .torrent",
-                    tint = MaterialTheme.colorScheme.primary,
-                )
+                if (downloading) {
+                    ExpressiveLoader(dotSize = 4.dp)
+                } else {
+                    Icon(
+                        Icons.Default.FileDownload,
+                        contentDescription = "Download .torrent",
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
         }
     }
@@ -168,7 +173,12 @@ fun Badge(
 }
 
 @Composable
-fun NoticeBanner(error: String?, info: String?, onDismiss: () -> Unit) {
+fun NoticeBanner(
+    error: String?,
+    info: String?,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var message by remember { mutableStateOf("") }
     var isError by remember { mutableStateOf(false) }
 
@@ -198,7 +208,7 @@ fun NoticeBanner(error: String?, info: String?, onDismiss: () -> Unit) {
             color = if (isError) MaterialTheme.colorScheme.errorContainer
             else MaterialTheme.colorScheme.secondaryContainer,
             shape = RoundedCornerShape(0.dp, 0.dp, 18.dp, 18.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth(),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -213,6 +223,22 @@ fun NoticeBanner(error: String?, info: String?, onDismiss: () -> Unit) {
                 )
                 TextButton(onClick = onDismiss) { Text("OK") }
             }
+        }
+    }
+}
+
+/** Full-area loading state with the app's expressive loader and a short status line. */
+@Composable
+fun LoadingScreen(label: String = "Loading…", modifier: Modifier = Modifier) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            ExpressiveLoader()
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

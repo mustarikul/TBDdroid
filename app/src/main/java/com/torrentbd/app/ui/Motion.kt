@@ -111,30 +111,27 @@ fun Modifier.bouncyClickable(
 }
 
 /**
- * A small entrance for content that arrives from the network or a new page: a short
- * rise and fade, staggered slightly for adjacent rows. Stays still under reduced motion.
+ * A gentle fade-in for content that arrives from the network, staggered slightly for
+ * adjacent rows. It only animates alpha so nothing shifts position while a screen
+ * opens; under reduced motion it is an immediate state change.
  */
 @Composable
-fun Modifier.staggeredAppear(index: Int = 0, distance: Float = 20f): Modifier {
+fun Modifier.staggeredAppear(index: Int = 0): Modifier {
     val reduced = rememberReducedMotion()
     val progress = remember { Animatable(if (reduced) 1f else 0f) }
     LaunchedEffect(reduced) {
         if (reduced) {
             progress.snapTo(1f)
         } else {
-            delay((index.coerceIn(0, 5) * 28L).coerceAtMost(160L))
+            delay((index.coerceIn(0, 5) * 22L).coerceAtMost(120L))
             progress.animateTo(
                 targetValue = 1f,
-                animationSpec = spring(
-                    dampingRatio = 0.82f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
+                animationSpec = tween(durationMillis = 180),
             )
         }
     }
     return this.graphicsLayer {
         alpha = progress.value.coerceIn(0f, 1f)
-        translationY = (1f - progress.value) * distance
     }
 }
 

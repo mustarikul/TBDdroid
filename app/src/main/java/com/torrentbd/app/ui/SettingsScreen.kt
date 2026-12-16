@@ -32,8 +32,6 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        NoticeBanner(state.error, state.info, vm::dismissMessage)
-
         Card(Modifier.staggeredAppear(0)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Session", style = MaterialTheme.typography.titleMedium)

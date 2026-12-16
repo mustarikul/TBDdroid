@@ -4,16 +4,21 @@ An unofficial, personal Android client for browsing TorrentBD: the Exclusives sh
 home-page Torrents feed, search, torrent details, your live Activity, the forums, and
 downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.4.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.5.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
 
 ## Features
 
 - Native Material 3 / Material You (dynamic colour) Compose UI with the TBDdroid logo as an
   adaptive launcher icon (monochrome layer on Android 13+)
-- Material 3 Expressive-style motion: shared-axis screen transitions, spring page fling in the
-  Exclusives carousel, animated indicators and counters, staggered list entrances, bouncy
-  press feedback, flowing notice banners and an orbiting three-dot loader. Motion respects the
-  system animator scale and falls back to a plain fade or static indicator when it is off.
+- Material 3 Expressive-style motion: horizontal shared-axis screen transitions, spring page
+  fling in the Exclusives carousel, animated indicators and counters, bouncy press feedback
+  and an orbiting three-dot loader. Motion respects the system animator scale and falls back
+  to a plain fade or static indicator when it is off.
+- Loading screens: tapping a torrent, forum section, forum topic or the profile opens that
+  screen immediately with a centered loader while its page request is in flight; Search shows
+  one while a query loads, and downloads show progress in place of the download icon. Notices
+  float over the content instead of pushing it, and nothing animates vertically on open, so
+  screens never jump down and up while loading.
 - Rounded Material 3 shape roles and a matching teal light/dark fallback palette
 - **Exclusives** tab: the home page's showcase as a swipeable card deck, with poster, size and
   seeder/leecher/completed counts

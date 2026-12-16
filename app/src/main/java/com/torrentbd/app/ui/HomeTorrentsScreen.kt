@@ -98,9 +98,7 @@ fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
 
         when {
             state.homeLoading && state.homeTorrents.isEmpty() -> {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    ExpressiveLoader()
-                }
+                LoadingScreen("Loading torrents…")
             }
 
             state.homeTorrents.isEmpty() -> {
@@ -150,6 +148,7 @@ fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
                             enabled = !state.busy,
                             onClick = { vm.openTorrent(torrent.id) },
                             onDownload = { vm.download(torrent.id, torrent.title) },
+                            downloading = state.busy && state.downloadingId == torrent.id,
                             modifier = Modifier.staggeredAppear(index),
                         )
                     }

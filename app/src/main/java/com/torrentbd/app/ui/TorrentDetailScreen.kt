@@ -20,6 +20,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -33,7 +34,35 @@ import com.torrentbd.app.UiState
 
 /** The torrent's own page: stats, the files inside it, and the download button. */
 @Composable
-fun TorrentDetailScreen(detail: TorrentDetail, state: UiState, vm: MainViewModel) {
+fun TorrentDetailScreen(detail: TorrentDetail?, state: UiState, vm: MainViewModel) {
+    when {
+        detail == null && state.torrentDetailLoading -> {
+            LoadingScreen("Loading torrent…")
+        }
+
+        detail == null -> {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = state.error ?: "Could not load this torrent.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = vm::retryTorrent) { Text("Retry") }
+            }
+        }
+
+        else -> TorrentDetailContent(detail, state, vm)
+    }
+}
+
+@Composable
+private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: MainViewModel) {
+    val downloading = state.busy && state.downloadingId == detail.downloadId
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
@@ -62,13 +91,13 @@ fun TorrentDetailScreen(detail: TorrentDetail, state: UiState, vm: MainViewModel
                         onClick = { vm.download(detail.downloadId, detail.title) },
                         enabled = !state.busy,
                     ) {
-                        if (state.busy) {
+                        if (downloading) {
                             ExpressiveLoader(dotSize = 4.dp, color = LocalContentColor.current)
                         } else {
                             Icon(Icons.Default.Download, contentDescription = null)
                         }
                         Spacer(Modifier.width(8.dp))
-                        Text(if (state.busy) "Working…" else "Download .torrent")
+                        Text(if (downloading) "Working…" else "Download .torrent")
                     }
                 }
             }

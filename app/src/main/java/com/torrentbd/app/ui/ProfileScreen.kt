@@ -49,9 +49,7 @@ fun ProfileScreen(state: UiState, vm: MainViewModel) {
     val profile = state.profile
     when {
         profile == null && state.profileLoading -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                ExpressiveLoader()
-            }
+            LoadingScreen("Loading profile…")
         }
 
         profile == null -> {

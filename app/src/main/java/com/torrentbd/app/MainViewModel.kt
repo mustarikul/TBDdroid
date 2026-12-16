@@ -23,6 +23,7 @@ data class UiState(
     val error: String? = null,
     val info: String? = null,
     val tab: Int = 0,
+    val downloadingId: String = "",
 
     // exclusives carousel from the home page
     val exclusives: List<Exclusive> = emptyList(),
@@ -38,8 +39,10 @@ data class UiState(
     val homeHasNext: Boolean = false,
     val homeLoaded: Boolean = false,
 
-    // torrent details
+    // torrent details (id is set the instant a row is tapped, before the page loads)
     val torrentDetail: TorrentDetail? = null,
+    val torrentDetailId: String = "",
+    val torrentDetailLoading: Boolean = false,
 
     // account
     val profile: UserProfile? = null,
@@ -202,6 +205,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         when (index) {
             0 -> loadExclusives()
             1 -> loadHomeTorrents(reset = state.homeTorrents.isEmpty())
+            2 -> if (!state.busy && !state.searched) search(reset = true)
             3 -> loadForums()
         }
     }
@@ -289,20 +293,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- torrent details
 
     fun openTorrent(id: String) {
-        if (state.busy) return
-        state = state.copy(busy = true, error = null)
+        if (state.torrentDetailLoading) return
+        // Open the detail route straight away so its loading screen replaces the tap
+        // immediately; the page data arrives into the already-open screen.
+        state = state.copy(
+            torrentDetail = null,
+            torrentDetailId = id,
+            torrentDetailLoading = true,
+            error = null,
+        )
         viewModelScope.launch {
             runCatching { session.torrentDetail(id) }
-                .onSuccess { detail -> state = state.copy(busy = false, torrentDetail = detail) }
+                .onSuccess { detail ->
+                    if (state.torrentDetailId != id) return@onSuccess
+                    state = state.copy(torrentDetail = detail, torrentDetailLoading = false)
+                }
                 .onFailure { failure ->
-                    state = state.copy(busy = false)
+                    if (state.torrentDetailId != id) return@onFailure
+                    state = state.copy(torrentDetailLoading = false)
                     report(failure)
                 }
         }
     }
 
+    fun retryTorrent() {
+        val id = state.torrentDetailId
+        if (id.isNotBlank() && !state.torrentDetailLoading) openTorrent(id)
+    }
+
     fun closeTorrent() {
-        state = state.copy(torrentDetail = null)
+        state = state.copy(
+            torrentDetail = null,
+            torrentDetailId = "",
+            torrentDetailLoading = false,
+        )
     }
 
     // ---------------------------------------------------------------- account
@@ -324,7 +348,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openProfile() {
-        state = state.copy(showProfile = true, showSettings = false, error = null)
+        // Clear the previous snapshot so the profile screen opens on its loading state
+        // until the fresh account details answer arrives.
+        state = state.copy(
+            showProfile = true,
+            showSettings = false,
+            profile = null,
+            error = null,
+        )
         loadProfile(force = true)
     }
 
@@ -363,8 +394,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openForum(id: String, title: String) {
+        if (state.forumBoardLoading && state.forumId == id) return
         state = state.copy(
             forumTopic = null,
+            forumTopicId = "",
+            forumTopicLoading = false,
             forumBoard = null,
             forumBoardLoading = true,
             forumTitle = title,
@@ -378,6 +412,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     state = state.copy(forumBoard = board, forumBoardLoading = false)
                 }
                 .onFailure { failure ->
+                    if (state.forumId != id) return@onFailure
                     state = state.copy(forumBoardLoading = false)
                     report(failure)
                 }
@@ -396,6 +431,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openForumTopic(id: String, title: String) {
+        if (state.forumTopicLoading && state.forumTopicId == id) return
         state = state.copy(
             forumTopic = null,
             forumTopicLoading = true,
@@ -410,6 +446,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     state = state.copy(forumTopic = topic, forumTopicLoading = false)
                 }
                 .onFailure { failure ->
+                    if (state.forumTopicId != id) return@onFailure
                     state = state.copy(forumTopicLoading = false)
                     report(failure)
                 }
@@ -469,7 +506,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun search(reset: Boolean = true) {
         if (state.busy) return
         val page = if (reset) 1 else state.page + 1
-        state = state.copy(busy = true, error = null, info = null)
+        state = state.copy(
+            busy = true,
+            error = null,
+            info = null,
+            items = if (reset) emptyList() else state.items,
+            total = if (reset) null else state.total,
+            page = if (reset) 1 else state.page,
+            hasNext = if (reset) false else state.hasNext,
+        )
 
         viewModelScope.launch {
             runCatching {
@@ -494,7 +539,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     searched = true,
                 )
             }.onFailure { failure ->
-                state = state.copy(busy = false)
+                state = state.copy(
+                    busy = false,
+                    searched = if (reset) true else state.searched,
+                )
                 report(failure)
             }
         }
@@ -547,14 +595,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun doDownload(id: String, title: String) {
         if (state.busy) return
-        state = state.copy(busy = true, error = null, info = null)
+        state = state.copy(busy = true, downloadingId = id, error = null, info = null)
         viewModelScope.launch {
             runCatching { session.download(id, title) }
                 .onSuccess { saved ->
-                    state = state.copy(busy = false, info = "Saved to ${saved.location}")
+                    state = state.copy(
+                        busy = false,
+                        downloadingId = "",
+                        info = "Saved to ${saved.location}",
+                    )
                 }
                 .onFailure { failure ->
-                    state = state.copy(busy = false, error = "Download failed: ${failure.message}")
+                    state = state.copy(
+                        busy = false,
+                        downloadingId = "",
+                        error = "Download failed: ${failure.message}",
+                    )
                 }
         }
     }
@@ -591,6 +647,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     authMessage = "Sign in again to continue.",
                     error = "Your session expired. Sign in again.",
                     torrentDetail = null,
+                    torrentDetailId = "",
+                    torrentDetailLoading = false,
+                    forumBoard = null,
+                    forumBoardLoading = false,
+                    forumTopic = null,
+                    forumTopicLoading = false,
+                    forumTitle = "",
+                    forumId = "",
+                    forumTopicId = "",
                     showProfile = false,
                     showSettings = false,
                 )

@@ -53,9 +53,7 @@ fun ExclusivesScreen(state: UiState, vm: MainViewModel) {
     val reduced = rememberReducedMotion()
     when {
         state.exclusivesLoading && state.exclusives.isEmpty() -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                ExpressiveLoader()
-            }
+            LoadingScreen("Loading exclusives…")
         }
 
         state.exclusives.isEmpty() -> {
