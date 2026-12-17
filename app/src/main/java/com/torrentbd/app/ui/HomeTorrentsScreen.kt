@@ -138,7 +138,7 @@ fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
                             )
                             Spacer(Modifier.weight(1f))
                             if (state.homeLoading) {
-                                ExpressiveLoader(dotSize = 5.dp)
+                                ExpressiveLoader(size = 18.dp)
                             }
                         }
                     }

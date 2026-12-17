@@ -1,17 +1,23 @@
 package com.torrentbd.app
 
-import android.Manifest
+import android.os.Build
 import android.os.Bundle
 import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -19,24 +25,21 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
@@ -44,6 +47,7 @@ import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,24 +56,28 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.torrentbd.app.ui.BrowseScreen
 import com.torrentbd.app.ui.ExclusivesScreen
-import com.torrentbd.app.ui.ExpressiveLoader
 import com.torrentbd.app.ui.ForumBoardScreen
 import com.torrentbd.app.ui.ForumTopicScreen
 import com.torrentbd.app.ui.ForumsScreen
@@ -84,15 +92,40 @@ import com.torrentbd.app.ui.TbdTheme
 import com.torrentbd.app.ui.TorrentDetailScreen
 import com.torrentbd.app.ui.bouncyClickable
 import com.torrentbd.app.ui.rememberReducedMotion
+import kotlinx.coroutines.CancellationException
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         CookieManager.getInstance().setAcceptCookie(true)
         setContent {
-            TbdTheme {
-                val vm: MainViewModel = viewModel()
-                AppRoot(vm)
+            val vm: MainViewModel = viewModel()
+            val systemDark = isSystemInDarkTheme()
+            val dark = when (vm.state.themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            // Keep the status bar icons readable on the same surface as the top app bar.
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    baseDensity.density,
+                    baseDensity.fontScale * vm.state.fontScale,
+                ),
+            ) {
+                TbdTheme(dark = dark) {
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                        AppRoot(vm)
+                    }
+                }
             }
         }
     }
@@ -108,6 +141,7 @@ private val TABS = listOf(
     Tab("Torrents", Icons.Default.Download),
     Tab("Search", Icons.Default.Search),
     Tab("Forums", Icons.Default.Forum),
+    Tab("Settings", Icons.Default.Settings),
 )
 
 /**
@@ -117,7 +151,6 @@ private val TABS = listOf(
 private sealed interface Route {
     data class Tab(val index: Int) : Route
     data object Profile : Route
-    data object Settings : Route
     data class Torrent(val detail: TorrentDetail?, val id: String) : Route
     data class Board(val board: ForumBoard?, val id: String) : Route
     data class Topic(val topic: ForumTopicPage?, val id: String) : Route
@@ -126,7 +159,6 @@ private sealed interface Route {
 private fun routeKey(route: Route): String = when (route) {
     is Route.Tab -> "tab:${route.index}"
     Route.Profile -> "profile"
-    Route.Settings -> "settings"
     is Route.Torrent -> "torrent:${route.id}"
     is Route.Board -> "board:${route.id}"
     is Route.Topic -> "topic:${route.id}"
@@ -150,7 +182,7 @@ private fun AppRoot(vm: MainViewModel) {
     LaunchedEffect(state.storagePermissionRequest) {
         if (state.storagePermissionRequest) {
             vm.consumeStoragePermissionRequest()
-            permissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            permissionLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
     }
 
@@ -161,7 +193,6 @@ private fun AppRoot(vm: MainViewModel) {
 
         else -> {
             val route: Route = when {
-                state.showSettings -> Route.Settings
                 state.torrentDetailId.isNotBlank() ->
                     Route.Torrent(state.torrentDetail, state.torrentDetailId)
                 state.forumTopicId.isNotBlank() ->
@@ -173,7 +204,6 @@ private fun AppRoot(vm: MainViewModel) {
             }
 
             val goBack: (() -> Unit)? = when (route) {
-                Route.Settings -> vm::closeSettings
                 Route.Profile -> vm::closeProfile
                 is Route.Torrent -> vm::closeTorrent
                 is Route.Topic -> vm::closeForumTopic
@@ -181,92 +211,53 @@ private fun AppRoot(vm: MainViewModel) {
                 is Route.Tab -> null
             }
 
-            BackHandler(enabled = goBack != null) { goBack?.invoke() }
+            val backProgress = remember { Animatable(0f) }
+            val stopSpring = spring<Float>(
+                dampingRatio = 0.85f,
+                stiffness = Spring.StiffnessMedium,
+            )
 
-            val heading = when (route) {
-                Route.Profile -> "My Profile"
-                Route.Settings -> "Settings"
-                is Route.Topic, is Route.Board -> state.forumTitle
-                else -> ""
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                PredictiveBackHandler(enabled = goBack != null) { progress ->
+                    try {
+                        progress.collect { event ->
+                            backProgress.snapTo(event.progress.coerceIn(0f, 1f))
+                        }
+                        goBack?.invoke()
+                        backProgress.animateTo(0f, stopSpring)
+                    } catch (cancelled: CancellationException) {
+                        backProgress.animateTo(0f, stopSpring)
+                        throw cancelled
+                    }
+                }
+            } else {
+                BackHandler(enabled = goBack != null) { goBack?.invoke() }
             }
-            val gearTurn by animateFloatAsState(
-                targetValue = if (route == Route.Settings) 45f else 0f,
-                animationSpec = if (reduced) snap() else spring(
-                    dampingRatio = 0.6f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-                label = "gearTurn",
-            )
-            val gearTint by animateColorAsState(
-                targetValue = if (route == Route.Settings) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = tween(if (reduced) 0 else 200),
-                label = "gearTint",
-            )
+            LaunchedEffect(routeKey(route)) { backProgress.snapTo(0f) }
 
             Scaffold(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val progress = backProgress.value
+                        val scale = 1f - progress * 0.07f
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = progress * 14.dp.toPx()
+                    }
+                    .clip(RoundedCornerShape((backProgress.value * 28).dp)),
                 topBar = {
-                    TopAppBar(
-                        title = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Image(
-                                    painter = painterResource(R.drawable.tbd_banner),
-                                    contentDescription = "TorrentBD",
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.height(28.dp),
-                                )
-                                if (heading.isNotBlank()) {
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = heading,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
-                        },
-                        navigationIcon = {
-                            AnimatedVisibility(
-                                visible = goBack != null,
-                                enter = scaleIn(
-                                    animationSpec = spring(
-                                        dampingRatio = 0.65f,
-                                        stiffness = Spring.StiffnessMediumLow,
-                                    ),
-                                    initialScale = 0.7f,
-                                ) + fadeIn(tween(if (reduced) 0 else 140)),
-                                exit = scaleOut(
-                                    animationSpec = tween(if (reduced) 0 else 120),
-                                    targetScale = 0.7f,
-                                ) + fadeOut(tween(if (reduced) 0 else 100)),
-                            ) {
-                                IconButton(onClick = { goBack?.invoke() }) {
-                                    Icon(
-                                        Icons.AutoMirrored.Filled.ArrowBack,
-                                        contentDescription = "Back",
-                                    )
-                                }
-                            }
-                        },
-                        actions = {
-                            IconButton(onClick = vm::openSettings) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = "Settings",
-                                    tint = gearTint,
-                                    modifier = Modifier.graphicsLayer { rotationZ = gearTurn },
-                                )
-                            }
+                    TbdTopBar(
+                        showBack = goBack != null,
+                        reduced = reduced,
+                        onBack = { goBack?.invoke() },
+                        profile = {
                             ProfileBubble(
                                 state = state,
                                 selected = route == Route.Profile,
                                 onClick = vm::openProfile,
                             )
                         },
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                        ),
                     )
                 },
                 bottomBar = {
@@ -322,7 +313,6 @@ private fun AppRoot(vm: MainViewModel) {
                         label = "screenTransition",
                     ) { current ->
                         when (current) {
-                            Route.Settings -> SettingsScreen(state, vm)
                             Route.Profile -> ProfileScreen(state, vm)
                             is Route.Torrent -> TorrentDetailScreen(current.detail, state, vm)
                             is Route.Topic -> ForumTopicScreen(state, vm, current.topic)
@@ -331,7 +321,8 @@ private fun AppRoot(vm: MainViewModel) {
                                 0 -> ExclusivesScreen(state, vm)
                                 1 -> HomeTorrentsScreen(state, vm)
                                 2 -> BrowseScreen(state, vm)
-                                else -> ForumsScreen(state, vm)
+                                3 -> ForumsScreen(state, vm)
+                                else -> SettingsScreen(state, vm)
                             }
                         }
                     }
@@ -345,6 +336,66 @@ private fun AppRoot(vm: MainViewModel) {
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * The app header. The logo is centred against the full screen width, not the space
+ * left over between the back button and the profile bubble, so showing or hiding
+ * actions never shifts it. The surface is drawn behind the transparent status bar so
+ * the status bar and header read as one surface.
+ */
+@Composable
+private fun TbdTopBar(
+    showBack: Boolean,
+    reduced: Boolean,
+    onBack: () -> Unit,
+    profile: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .windowInsetsPadding(WindowInsets.statusBars)
+            .height(60.dp),
+    ) {
+        Image(
+            painter = painterResource(R.drawable.tbd_banner),
+            contentDescription = "TorrentBD",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier
+                .align(Alignment.Center)
+                .height(28.dp),
+        )
+        AnimatedVisibility(
+            visible = showBack,
+            enter = scaleIn(
+                animationSpec = spring(
+                    dampingRatio = 0.65f,
+                    stiffness = Spring.StiffnessMediumLow,
+                ),
+                initialScale = 0.7f,
+            ) + fadeIn(tween(if (reduced) 0 else 140)),
+            exit = scaleOut(
+                animationSpec = tween(if (reduced) 0 else 120),
+                targetScale = 0.7f,
+            ) + fadeOut(tween(if (reduced) 0 else 100)),
+            modifier = Modifier.align(Alignment.CenterStart),
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 6.dp),
+        ) {
+            profile()
         }
     }
 }

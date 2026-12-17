@@ -4,16 +4,17 @@ An unofficial, personal Android client for browsing TorrentBD: the Exclusives sh
 home-page Torrents feed, search, torrent details, your live Activity, the forums, and
 downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.5.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.6.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
 
 ## Features
 
 - Native Material 3 / Material You (dynamic colour) Compose UI with the TBDdroid logo as an
   adaptive launcher icon (monochrome layer on Android 13+)
 - Material 3 Expressive-style motion: horizontal shared-axis screen transitions, spring page
-  fling in the Exclusives carousel, animated indicators and counters, bouncy press feedback
-  and an orbiting three-dot loader. Motion respects the system animator scale and falls back
-  to a plain fade or static indicator when it is off.
+  fling in the Exclusives carousel, animated indicators and counters, bouncy press feedback,
+  a colourful rounded-arc loader, and a predictive-back scale-and-round return gesture on
+  Android 13+. Motion respects the system animator scale and falls back to a plain fade or
+  static indicator when it is off.
 - Loading screens: tapping a torrent, forum section, forum topic or the profile opens that
   screen immediately with a centered loader while its page request is in flight; Search shows
   one while a query loads, and downloads show progress in place of the download icon. Notices
@@ -25,12 +26,17 @@ Version 0.5.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34
 - **Torrents** tab: the same feed as the website's home-page Torrents block — All / Staff Picks /
   Trending, category filters, paging, and a search shortcut
 - **Search** tab: `ajsearch.php` with category, sort and freeleech/internal/active filters
-- Tapping any torrent opens its own page (info table, files, download button)
+- Tapping any torrent opens its own page: IMDb rating with a link to IMDb, grouped sections
+  for torrent and media details, the description, screenshots, the file list and the
+  download button
 - **Forums** tab: latest topics, every forum section grouped like the website, and topic pages
   with the original post and replies
 - Profile screen with account details and **live Activity** counters plus the torrents behind
   them (`activities.php`)
-- Settings moved to the gear button in the top app bar, left of the profile bubble
+- **Settings** tab with light/dark/system appearance and an app-wide text-size slider,
+  alongside session, privacy and version information
+- The header logo is centred against the screen, not the remaining row, so back and profile
+  actions never move it; the header surface draws behind the transparent status bar
 - Downloads are saved to the phone's **public Downloads folder** (MediaStore on Android 10+,
   public Download directory on Android 8/9) so any torrent client can open them
 - Posters load through the signed-in session via Coil and the shared cookie jar

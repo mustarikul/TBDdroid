@@ -95,7 +95,7 @@ private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewMod
                         )
                         if (state.profileLoading) {
                             Spacer(Modifier.width(10.dp))
-                            ExpressiveLoader(dotSize = 4.dp)
+                            ExpressiveLoader(size = 16.dp)
                         }
                     }
                     if (profile.rank.isNotBlank()) {

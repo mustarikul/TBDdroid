@@ -261,7 +261,13 @@ data class MediaDetail(
     val torrents: List<MediaTorrent>,
 )
 
-/** The torrent's own page: its info table and the files inside the torrent. */
+/** One titled group of torrent facts shown on the detail page. */
+data class DetailSection(
+    val title: String,
+    val rows: List<Pair<String, String>>,
+)
+
+/** The torrent's own page: its facts, description, screenshots and files. */
 data class TorrentDetail(
     val id: String,
     val title: String,
@@ -269,6 +275,11 @@ data class TorrentDetail(
     val info: List<Pair<String, String>>,
     val files: List<Pair<String, String>>,
     val downloadId: String,
+    val description: String = "",
+    val imdbRating: String = "",
+    val imdbUrl: String = "",
+    val screenshots: List<String> = emptyList(),
+    val sections: List<DetailSection> = emptyList(),
 )
 
 /** A card from the site home page's "Exclusives" carousel. */
@@ -766,14 +777,142 @@ object TbdParser {
             .orEmpty()
             .ifEmpty { id }
 
+        val poster = doc.selectFirst("img.pposter")?.attr("src").orEmpty()
+
+        val description = doc.selectFirst(
+            "#torrent-description, .torrent-description, div.torrent-desc, #torrent-desc, " +
+                "#description, .torrent-details-description, .description",
+        )?.text()?.let { cleanText(it) }.orEmpty()
+
+        val imdbUrl = doc.selectFirst("a[href*='imdb.com/title']")
+            ?.attr("href")
+            ?.takeIf { it.isNotBlank() }
+            ?.let { Tbd.absoluteUrl(it) }
+            ?: info.firstNotNullOfOrNull { (_, value) ->
+                Regex("https?://(?:www\\.)?imdb\\.com/title/[^\\s]+")
+                    .find(value)
+                    ?.value
+            }.orEmpty()
+
+        val imdbRating = info.firstOrNull { it.first.contains("imdb", ignoreCase = true) }
+            ?.second
+            ?.takeUnless { it.contains("imdb.com", ignoreCase = true) }
+            ?.let(::ratingNumber)
+            ?: doc.selectFirst("[itemprop=ratingValue]")
+                ?.let { it.attr("content").ifBlank { it.text() } }
+                ?.let(::ratingNumber)
+            ?: Regex("IMDb(?:\\s*Rating)?\\s*[:\\-]?\\s*(\\d{1,2}(?:\\.\\d{1,2})?)", RegexOption.IGNORE_CASE)
+                .find(doc.text())
+                ?.groupValues
+                ?.getOrNull(1)
+                .orEmpty()
+
+        val screenshots = collectScreenshots(doc, poster)
+        val sections = sectionizeDetail(info)
+
         return TorrentDetail(
             id = id,
             title = doc.title().removeSuffix(" - TorrentBD").trim(),
-            posterUrl = doc.selectFirst("img.pposter")?.attr("src").orEmpty(),
+            posterUrl = poster,
             info = info,
             files = files,
             downloadId = downloadId,
+            description = description,
+            imdbRating = imdbRating,
+            imdbUrl = imdbUrl,
+            screenshots = screenshots,
+            sections = sections,
         )
+    }
+
+    private fun cleanText(text: String): String =
+        text.replace(Regex("\\s+"), " ").trim()
+
+    /** A number between 0 and 10 found in an IMDb-rating snippet, if any. */
+    private fun ratingNumber(text: String): String? {
+        val value = Regex("(\\d{1,2}(?:\\.\\d{1,2})?)").find(text)?.value ?: return null
+        val number = value.toDoubleOrNull() ?: return null
+        return value.takeIf { number in 0.0..10.0 }
+    }
+
+    /**
+     * Screenshots live in a few different containers around the description. Collect
+     * lazy-loaded data-src / lightbox links too, dropping site chrome and the poster.
+     */
+    private fun collectScreenshots(doc: org.jsoup.nodes.Document, poster: String): List<String> {
+        val found = LinkedHashSet<String>()
+        val posterPath = poster.substringAfter("://", poster).substringAfter('/', "")
+        fun add(raw: String) {
+            val value = raw.trim()
+            if (value.isEmpty()) return
+            val lower = value.lowercase()
+            if (lower.startsWith("data:") || lower.startsWith("javascript:")) return
+            if (!(lower.startsWith("http://") || lower.startsWith("https://") ||
+                    lower.startsWith("/") || lower.startsWith("//"))
+            ) return
+            if (lower.contains("logo") || lower.contains("icon") || lower.contains("flag") ||
+                lower.contains("smiley") || lower.contains("avatar") || lower.contains("free.gif") ||
+                lower.contains("internal") || lower.contains("banner") || lower.contains("button") ||
+                lower.contains("sprite") || lower.endsWith(".svg")
+            ) return
+            if (posterPath.isNotBlank() && value.contains(posterPath)) return
+            found += Tbd.absoluteUrl(value)
+        }
+
+        doc.select(
+            "#screenshots img, .screenshots img, .torrent-screenshots img, " +
+                ".torrent-screenshot img, .screenshot img, a[data-lightbox] img, " +
+                "a[data-fancybox] img, .gallery img, .torrent-description img, " +
+                "#torrent-description img, .torrent-desc img, .description img",
+        ).forEach { img ->
+            val raw = img.attr("data-src").ifBlank { img.attr("data-original") }
+                .ifBlank { img.attr("src") }
+            add(raw)
+            val link = img.closest("a")?.attr("href").orEmpty()
+            if (link.isNotBlank()) add(link)
+        }
+        doc.select(
+            "#screenshots a[href], .screenshots a[href], .torrent-screenshots a[href], " +
+                ".gallery a[href]",
+        ).forEach { anchor -> add(anchor.attr("href")) }
+
+        return found.take(12)
+    }
+
+    /** Groups the page's info rows into readable cards such as IMDb, torrent and media. */
+    private fun sectionizeDetail(info: List<Pair<String, String>>): List<DetailSection> {
+        if (info.isEmpty()) return emptyList()
+        val remaining = info.toMutableList()
+        val rules = listOf(
+            "IMDb & ratings" to listOf(
+                "imdb", "rating", "vote", "metascore", "tmdb",
+            ),
+            "Torrent details" to listOf(
+                "type", "size", "upload", "added", "seed", "leech", "complet", "ratio",
+                "last activity", "last checked", "info hash", "file count", "scene",
+                "freeleech", "internal", "nuked", "pieces", "announce",
+            ),
+            "Media info" to listOf(
+                "genre", "year", "release", "runtime", "country", "language", "director",
+                "cast", "star", "resolution", "video", "audio", "codec", "source",
+                "subtitle", "encoder", "container", "duration", "quality", "bitrate",
+                "screen",
+            ),
+        )
+        val sections = mutableListOf<DetailSection>()
+        rules.forEach { (title, keywords) ->
+            val matched = remaining.filter { (label, _) ->
+                keywords.any { keyword -> label.contains(keyword, ignoreCase = true) }
+            }
+            if (matched.isNotEmpty()) {
+                sections += DetailSection(title, matched)
+                remaining.removeAll(matched.toSet())
+            }
+        }
+        if (remaining.isNotEmpty()) {
+            sections += DetailSection("More details", remaining)
+        }
+        return sections
     }
 
     // ---- home page exclusives ----

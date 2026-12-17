@@ -2,6 +2,7 @@ package com.torrentbd.app
 
 import android.Manifest
 import android.app.Application
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
@@ -12,6 +13,13 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
+
+/** User-selectable appearance, persisted across launches. */
+enum class ThemeMode(val label: String) {
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark"),
+}
 
 data class UiState(
     val checking: Boolean = true,
@@ -48,7 +56,10 @@ data class UiState(
     val profile: UserProfile? = null,
     val profileLoading: Boolean = false,
     val showProfile: Boolean = false,
-    val showSettings: Boolean = false,
+
+    // appearance
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val fontScale: Float = 1f,
 
     // forums
     val forums: ForumsPage? = null,
@@ -82,6 +93,7 @@ data class UiState(
 class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val session = TbdSession(app)
+    private val prefs = app.getSharedPreferences("tbddroid_settings", Context.MODE_PRIVATE)
 
     var state by mutableStateOf(UiState())
         private set
@@ -92,6 +104,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var pendingDownload: Pair<String, String>? = null
 
     init {
+        state = state.copy(
+            themeMode = runCatching {
+                ThemeMode.valueOf(
+                    prefs.getString("theme_mode", ThemeMode.SYSTEM.name).orEmpty(),
+                )
+            }.getOrDefault(ThemeMode.SYSTEM),
+            fontScale = prefs.getFloat("font_scale", 1f).coerceIn(0.85f, 1.35f),
+        )
         if (session.hasSession()) {
             viewModelScope.launch {
                 val ok = runCatching { session.verifySignedIn() }.getOrDefault(false)
@@ -200,13 +220,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(
             tab = index,
             showProfile = false,
-            showSettings = false,
         )
         when (index) {
             0 -> loadExclusives()
             1 -> loadHomeTorrents(reset = state.homeTorrents.isEmpty())
             2 -> if (!state.busy && !state.searched) search(reset = true)
             3 -> loadForums()
+            else -> Unit
         }
     }
 
@@ -352,7 +372,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // until the fresh account details answer arrives.
         state = state.copy(
             showProfile = true,
-            showSettings = false,
             profile = null,
             error = null,
         )
@@ -363,12 +382,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(showProfile = false)
     }
 
-    fun openSettings() {
-        state = state.copy(showSettings = true, showProfile = false, error = null)
+    fun setThemeMode(mode: ThemeMode) {
+        if (state.themeMode == mode) return
+        state = state.copy(themeMode = mode)
+        prefs.edit().putString("theme_mode", mode.name).apply()
     }
 
-    fun closeSettings() {
-        state = state.copy(showSettings = false)
+    fun setFontScale(scale: Float) {
+        val clamped = scale.coerceIn(0.85f, 1.35f)
+        if (state.fontScale == clamped) return
+        state = state.copy(fontScale = clamped)
+        prefs.edit().putFloat("font_scale", clamped).apply()
     }
 
     // ---------------------------------------------------------------- forums
@@ -657,7 +681,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     forumId = "",
                     forumTopicId = "",
                     showProfile = false,
-                    showSettings = false,
                 )
             }
         }

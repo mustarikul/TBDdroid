@@ -143,7 +143,7 @@ fun TorrentResultCard(
             }
             IconButton(onClick = onDownload, enabled = enabled) {
                 if (downloading) {
-                    ExpressiveLoader(dotSize = 4.dp)
+                    ExpressiveLoader(size = 16.dp)
                 } else {
                     Icon(
                         Icons.Default.FileDownload,

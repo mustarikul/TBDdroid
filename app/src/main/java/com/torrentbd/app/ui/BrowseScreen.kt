@@ -53,7 +53,7 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
                 if (state.busy) {
-                    ExpressiveLoader(dotSize = 4.dp)
+                    ExpressiveLoader(size = 16.dp)
                 } else {
                     IconButton(onClick = { vm.search(reset = true) }) {
                         Icon(Icons.Default.Search, contentDescription = "Search")

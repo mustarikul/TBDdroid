@@ -17,17 +17,12 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,6 +34,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -136,62 +136,94 @@ fun Modifier.staggeredAppear(index: Int = 0): Modifier {
 }
 
 /**
- * An expressive three-dot loader. The dots gently pulse in sequence and orbit, while
- * reduced-motion users get the plain system progress indicator instead.
+ * The Material 3 Expressive rotating ring: four rounded, colourful arc segments spin
+ * around a circle and breathe gently. Reduced-motion users get the same ring held still.
  */
 @Composable
 fun ExpressiveLoader(
     modifier: Modifier = Modifier,
-    dotSize: Dp = 10.dp,
-    color: Color = MaterialTheme.colorScheme.primary,
+    size: Dp = 48.dp,
+    color: Color = Color.Unspecified,
 ) {
-    if (rememberReducedMotion()) {
-        CircularProgressIndicator(
-            modifier = modifier,
-            color = color,
-            strokeWidth = 2.dp,
+    val scheme = MaterialTheme.colorScheme
+    val palette = if (color == Color.Unspecified) {
+        listOf(
+            scheme.primary,
+            scheme.tertiary,
+            scheme.secondary,
+            scheme.primary.copy(alpha = 0.55f),
         )
+    } else {
+        listOf(
+            color,
+            color.copy(alpha = 0.45f),
+            color,
+            color.copy(alpha = 0.7f),
+        )
+    }
+
+    if (rememberReducedMotion()) {
+        LoadingRing(modifier, size, palette, rotation = 0f, scale = 1f)
         return
     }
+
     val transition = rememberInfiniteTransition(label = "expressiveLoader")
     val rotation by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = LinearEasing),
+            animation = tween(durationMillis = 1500, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "loaderRotation",
     )
-    Row(
-        modifier = modifier.graphicsLayer { rotationZ = rotation },
-        horizontalArrangement = Arrangement.spacedBy(dotSize * 0.45f),
-        verticalAlignment = Alignment.CenterVertically,
+    val scale by transition.animateFloat(
+        initialValue = 0.94f,
+        targetValue = 1.03f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "loaderPulse",
+    )
+    LoadingRing(modifier, size, palette, rotation = rotation, scale = scale)
+}
+
+@Composable
+private fun LoadingRing(
+    modifier: Modifier,
+    size: Dp,
+    palette: List<Color>,
+    rotation: Float,
+    scale: Float,
+) {
+    Canvas(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
     ) {
-        repeat(3) { index ->
-            val pulse by transition.animateFloat(
-                initialValue = 0.62f,
-                targetValue = 1.12f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(
-                        durationMillis = 620,
-                        delayMillis = index * 130,
-                        easing = FastOutSlowInEasing,
-                    ),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "loaderDot$index",
-            )
-            Box(
-                modifier = Modifier
-                    .size(dotSize)
-                    .graphicsLayer {
-                        scaleX = pulse
-                        scaleY = pulse
-                        alpha = 0.55f + (pulse - 0.62f).coerceIn(0f, 0.5f) * 0.9f
-                    }
-                    .background(color, CircleShape),
-            )
+        val diameter = this.size.minDimension
+        val strokeWidth = diameter * 0.145f
+        val arcSize = Size(diameter - strokeWidth, diameter - strokeWidth)
+        val topLeft = Offset(
+            x = (this.size.width - arcSize.width) / 2f,
+            y = (this.size.height - arcSize.height) / 2f,
+        )
+        rotate(rotation, pivot = center) {
+            palette.forEachIndexed { index, arcColor ->
+                drawArc(
+                    color = arcColor,
+                    startAngle = index * 90f + 10f,
+                    sweepAngle = 64f,
+                    useCenter = false,
+                    topLeft = topLeft,
+                    size = arcSize,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
+                )
+            }
         }
     }
 }

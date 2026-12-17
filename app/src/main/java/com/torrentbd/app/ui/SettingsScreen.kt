@@ -10,18 +10,35 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.torrentbd.app.BuildConfig
 import com.torrentbd.app.MainViewModel
 import com.torrentbd.app.Tbd
+import com.torrentbd.app.ThemeMode
 import com.torrentbd.app.UiState
+import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(state: UiState, vm: MainViewModel) {
@@ -33,6 +50,86 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Card(Modifier.staggeredAppear(0)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Appearance", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Choose the theme, or follow the system setting.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ThemeMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = state.themeMode == mode,
+                            onClick = { vm.setThemeMode(mode) },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = when (mode) {
+                                        ThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
+                                        ThemeMode.LIGHT -> Icons.Default.LightMode
+                                        ThemeMode.DARK -> Icons.Default.DarkMode
+                                    },
+                                    contentDescription = null,
+                                )
+                            },
+                            label = { Text(mode.label) },
+                        )
+                    }
+                }
+            }
+        }
+
+        Card(Modifier.staggeredAppear(1)) {
+            Column(Modifier.padding(16.dp)) {
+                var fontScale by remember(state.fontScale) { mutableFloatStateOf(state.fontScale) }
+                // Apply after a short pause in dragging so the whole app is not
+                // re-laid-out on every pixel of the slider.
+                LaunchedEffect(fontScale) {
+                    if (fontScale != state.fontScale) {
+                        delay(160)
+                        vm.setFontScale(fontScale)
+                    }
+                }
+
+                Text("Text size", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Scales every label and paragraph in the app while keeping your system font size.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "Torrents, forums and settings scale with your choice.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("A", fontSize = 12.sp)
+                    Slider(
+                        value = fontScale,
+                        onValueChange = { fontScale = it },
+                        valueRange = 0.85f..1.35f,
+                        steps = 9,
+                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                    )
+                    Text("A", fontSize = 24.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "${(fontScale * 100).roundToInt()}% of system text size",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { fontScale = 1f }) { Text("Reset") }
+                }
+            }
+        }
+
+        Card(Modifier.staggeredAppear(2)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Session", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
@@ -54,7 +151,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card(Modifier.staggeredAppear(1)) {
+        Card(Modifier.staggeredAppear(3)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Keep your torrents private", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
@@ -69,7 +166,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card(Modifier.staggeredAppear(2)) {
+        Card(Modifier.staggeredAppear(4)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Site", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
@@ -84,7 +181,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card(Modifier.staggeredAppear(3)) {
+        Card(Modifier.staggeredAppear(5)) {
             Column(Modifier.padding(16.dp)) {
                 Text("About", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
