@@ -11,8 +11,8 @@ android {
         applicationId = "com.torrentbd.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "0.11.1"
+        versionCode = 13
+        versionName = "0.11.2"
     }
 
     signingConfigs {

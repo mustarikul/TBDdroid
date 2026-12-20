@@ -1,6 +1,11 @@
 package com.torrentbd.app.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -12,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -33,11 +39,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -53,173 +64,68 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
     val scope = state.searchScope
     val uri = LocalUriHandler.current
     var showFilters by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val activeChips = activeFilterChips(state.searchFilters, scope)
+    val filterCount = activeFilterCount(state.searchFilters, scope)
 
-    Column(Modifier.fillMaxSize()) {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(top = 4.dp),
-        ) {
-            items(Tbd.SearchScope.values().toList()) { item ->
-                FilterChip(
-                    selected = scope == item,
-                    onClick = { vm.setSearchScope(item) },
-                    label = { Text(item.label) },
-                )
-            }
-        }
+    val resultCount = when (scope) {
+        Tbd.SearchScope.TORRENTS -> state.searchTorrents.size
+        Tbd.SearchScope.MOVIES, Tbd.SearchScope.SERIES -> state.searchMedia.size
+        Tbd.SearchScope.FORUMS -> state.searchTopics.size
+        Tbd.SearchScope.FAQ -> state.searchFaqs.size
+        Tbd.SearchScope.USERS -> state.searchUsers.size
+    }
+    val headerVisible = rememberScrollAwareHeader(
+        listState = listState,
+        enabled = resultCount > 0,
+    )
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerOffset by animateFloatAsState(
+        targetValue = if (headerVisible) 0f else 1f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "searchHeaderOffset",
+    )
+    val headerHeight = with(LocalDensity.current) { headerHeightPx.toDp() }
 
-        OutlinedTextField(
-            value = state.query,
-            onValueChange = vm::setQuery,
-            placeholder = {
-                Text(
-                    when (scope) {
-                        Tbd.SearchScope.TORRENTS -> "Search torrents"
-                        Tbd.SearchScope.MOVIES -> "Search movies"
-                        Tbd.SearchScope.SERIES -> "Search TV series"
-                        Tbd.SearchScope.FORUMS -> "Search forum topics"
-                        Tbd.SearchScope.FAQ -> "Search FAQ"
-                        Tbd.SearchScope.USERS -> "Search users"
-                    },
-                )
-            },
-            singleLine = true,
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            trailingIcon = {
-                if (state.busy) {
-                    ExpressiveLoader(size = 16.dp)
-                } else {
-                    Row {
-                        if (state.query.isNotEmpty()) {
-                            IconButton(onClick = { vm.setQuery("") }) {
-                                Icon(Icons.Default.Clear, contentDescription = "Clear search")
-                            }
-                        }
-                        IconButton(onClick = { vm.search(reset = true) }) {
-                            Icon(Icons.Default.Search, contentDescription = "Search")
-                        }
-                    }
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { vm.search(reset = true) }),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val filterCount = activeFilterCount(state.searchFilters, scope)
-            TextButton(onClick = { showFilters = !showFilters }) {
-                Text(if (showFilters) "Hide filters" else "Filters" + if (filterCount > 0) " ($filterCount)" else "")
-            }
-            if (filterCount > 0) {
-                TextButton(onClick = vm::clearSearchFilters) { Text("Clear all") }
-            }
-            Spacer(Modifier.weight(1f))
-            if (state.query.isNotBlank() && scope == Tbd.SearchScope.TORRENTS) {
-                TextButton(onClick = { vm.search(reset = true) }) { Text("Refresh") }
-            }
-        }
-
-        if (showFilters) {
-            SearchFilterPanel(
-                scope = scope,
-                initial = state.searchFilters,
-                onApply = vm::updateSearchFilters,
-            )
-        }
-
-        val activeChips = activeFilterChips(state.searchFilters, scope)
-        if (activeChips.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.padding(bottom = 4.dp),
-            ) {
-                items(activeChips) { label ->
-                    Badge(
-                        text = label,
-                        container = MaterialTheme.colorScheme.secondaryContainer,
-                    )
-                }
-            }
-        }
-
-        if (state.query.isBlank() && state.searchHistory.isNotEmpty() && state.searchFilters == SearchFilters()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "Recent",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.width(8.dp))
-                TextButton(onClick = vm::clearSearchHistory) { Text("Clear history") }
-            }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(state.searchHistory) { history ->
-                    FilterChip(
-                        selected = false,
-                        onClick = { vm.applySearchHistory(history) },
-                        label = { Text(history) },
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-        }
-
-        val resultCount = when (scope) {
-            Tbd.SearchScope.TORRENTS -> state.searchTorrents.size
-            Tbd.SearchScope.MOVIES, Tbd.SearchScope.SERIES -> state.searchMedia.size
-            Tbd.SearchScope.FORUMS -> state.searchTopics.size
-            Tbd.SearchScope.FAQ -> state.searchFaqs.size
-            Tbd.SearchScope.USERS -> state.searchUsers.size
-        }
-
+    Box(Modifier.fillMaxSize().clipToBounds()) {
         when {
-            state.busy && resultCount == 0 -> LoadingScreen("Searching…")
-
-            resultCount == 0 -> Column(
-                modifier = Modifier.fillMaxSize().padding(32.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
+            state.busy && resultCount == 0 -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = headerHeight),
             ) {
-                Text(
-                    if (state.searched) "Nothing found. Try a different search or filter."
-                    else "Search ${scope.label.lowercase()} or pick a filter.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                LoadingScreen("Searching…")
+            }
+
+            resultCount == 0 -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = headerHeight),
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize().padding(32.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        if (state.searched) "Nothing found. Try a different search or filter."
+                        else "Search ${scope.label.lowercase()} or pick a filter.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             else -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        buildString {
-                            append(state.total?.let { "$it results" } ?: "$resultCount results")
-                            append(" · page ${state.page}")
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    if (state.busy) ExpressiveLoader(size = 16.dp)
-                }
-
                 LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        end = 12.dp,
+                        top = headerHeight + 4.dp,
+                        bottom = 4.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     when (scope) {
@@ -352,6 +258,154 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                         }
                     }
                 }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { headerHeightPx = it.height }
+                .graphicsLayer {
+                    translationY = -headerOffset * headerHeightPx
+                }
+                .background(MaterialTheme.colorScheme.background),
+        ) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 4.dp),
+            ) {
+                items(Tbd.SearchScope.values().toList()) { item ->
+                    FilterChip(
+                        selected = scope == item,
+                        onClick = { vm.setSearchScope(item) },
+                        label = { Text(item.label) },
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = vm::setQuery,
+                placeholder = {
+                    Text(
+                        when (scope) {
+                            Tbd.SearchScope.TORRENTS -> "Search torrents"
+                            Tbd.SearchScope.MOVIES -> "Search movies"
+                            Tbd.SearchScope.SERIES -> "Search TV series"
+                            Tbd.SearchScope.FORUMS -> "Search forum topics"
+                            Tbd.SearchScope.FAQ -> "Search FAQ"
+                            Tbd.SearchScope.USERS -> "Search users"
+                        },
+                    )
+                },
+                singleLine = true,
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (state.busy) {
+                        ExpressiveLoader(size = 16.dp)
+                    } else {
+                        Row {
+                            if (state.query.isNotEmpty()) {
+                                IconButton(onClick = { vm.setQuery("") }) {
+                                    Icon(Icons.Default.Clear, contentDescription = "Clear search")
+                                }
+                            }
+                            IconButton(onClick = { vm.search(reset = true) }) {
+                                Icon(Icons.Default.Search, contentDescription = "Search")
+                            }
+                        }
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { vm.search(reset = true) }),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { showFilters = !showFilters }) {
+                    Text(if (showFilters) "Hide filters" else "Filters" + if (filterCount > 0) " ($filterCount)" else "")
+                }
+                if (filterCount > 0) {
+                    TextButton(onClick = vm::clearSearchFilters) { Text("Clear all") }
+                }
+                Spacer(Modifier.weight(1f))
+                if (state.query.isNotBlank() && scope == Tbd.SearchScope.TORRENTS) {
+                    TextButton(onClick = { vm.search(reset = true) }) { Text("Refresh") }
+                }
+            }
+
+            if (showFilters) {
+                SearchFilterPanel(
+                    scope = scope,
+                    initial = state.searchFilters,
+                    onApply = vm::updateSearchFilters,
+                )
+            }
+
+            if (activeChips.isNotEmpty()) {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(bottom = 4.dp),
+                ) {
+                    items(activeChips) { label ->
+                        Badge(
+                            text = label,
+                            container = MaterialTheme.colorScheme.secondaryContainer,
+                        )
+                    }
+                }
+            }
+
+            if (state.query.isBlank() && state.searchHistory.isNotEmpty() && state.searchFilters == SearchFilters()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Recent",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    TextButton(onClick = vm::clearSearchHistory) { Text("Clear history") }
+                }
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(state.searchHistory) { history ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { vm.applySearchHistory(history) },
+                            label = { Text(history) },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+
+            if (resultCount > 0) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        buildString {
+                            append(state.total?.let { "$it results" } ?: "$resultCount results")
+                            append(" · page ${state.page}")
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    if (state.busy) ExpressiveLoader(size = 16.dp)
+                }
+                Spacer(Modifier.height(2.dp))
             }
         }
     }

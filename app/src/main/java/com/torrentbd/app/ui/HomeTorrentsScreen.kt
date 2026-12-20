@@ -1,6 +1,11 @@
 package com.torrentbd.app.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -9,11 +14,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -28,10 +34,19 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.torrentbd.app.MainViewModel
 import com.torrentbd.app.Tbd
@@ -41,44 +56,81 @@ import com.torrentbd.app.UiState
  * The middle tab of the app: a Browse hub with a Torrents / Movies / TV switch.
  * Torrents mirrors the website's home block (sort chips, categories, toggle filters,
  * name filter and paging); Movies and TV open the Discover catalogues.
+ *
+ * The in-page controls sit in an overlay header that slides away under the permanent
+ * TorrentBD top bar while the torrent list scrolls down, and slides back on scroll up.
  */
 @Composable
 fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = state.hubTab == 0,
-                onClick = { vm.selectHubTab(0) },
-                label = { Text("Torrents") },
-            )
-            FilterChip(
-                selected = state.hubTab == 1,
-                onClick = { vm.selectHubTab(1) },
-                label = { Text("Movies") },
-            )
-            FilterChip(
-                selected = state.hubTab == 2,
-                onClick = { vm.selectHubTab(2) },
-                label = { Text("TV") },
-            )
+    val listState = rememberLazyListState()
+    val headerVisible = rememberScrollAwareHeader(
+        listState = listState,
+        enabled = state.hubTab == 0 && state.homeTorrents.isNotEmpty(),
+    )
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    val headerOffset by animateFloatAsState(
+        targetValue = if (headerVisible) 0f else 1f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "homeHeaderOffset",
+    )
+    val headerHeight = with(LocalDensity.current) { headerHeightPx.toDp() }
+
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        when (state.hubTab) {
+            1, 2 -> Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = headerHeight),
+            ) {
+                DiscoverSection(state, vm)
+            }
+
+            else -> TorrentsHub(state, vm, listState, headerHeight)
         }
 
-        when (state.hubTab) {
-            1, 2 -> DiscoverSection(state, vm)
-            else -> TorrentsHub(state, vm)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .onSizeChanged { headerHeightPx = it.height }
+                .graphicsLayer {
+                    translationY = -headerOffset * headerHeightPx
+                }
+                .background(MaterialTheme.colorScheme.background),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = state.hubTab == 0,
+                    onClick = { vm.selectHubTab(0) },
+                    label = { Text("Torrents") },
+                )
+                FilterChip(
+                    selected = state.hubTab == 1,
+                    onClick = { vm.selectHubTab(1) },
+                    label = { Text("Movies") },
+                )
+                FilterChip(
+                    selected = state.hubTab == 2,
+                    onClick = { vm.selectHubTab(2) },
+                    label = { Text("TV") },
+                )
+            }
+
+            if (state.hubTab == 0) {
+                TorrentsHubHeader(state, vm)
+            }
         }
     }
 }
 
 @Composable
-private fun TorrentsHub(state: UiState, vm: MainViewModel) {
-    Column(Modifier.fillMaxSize()) {
+private fun TorrentsHubHeader(state: UiState, vm: MainViewModel) {
+    Column {
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -185,79 +237,99 @@ private fun TorrentsHub(state: UiState, vm: MainViewModel) {
         }
 
         Spacer(Modifier.height(2.dp))
+    }
+}
 
-        when {
-            state.homeLoading && state.homeTorrents.isEmpty() -> {
-                LoadingScreen("Loading torrents…")
+@Composable
+private fun TorrentsHub(
+    state: UiState,
+    vm: MainViewModel,
+    listState: LazyListState,
+    headerHeight: Dp,
+) {
+    when {
+        state.homeLoading && state.homeTorrents.isEmpty() -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = headerHeight),
+        ) {
+            LoadingScreen("Loading torrents…")
+        }
+
+        state.homeTorrents.isEmpty() -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = headerHeight),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = state.error ?: "No torrents on this page. Try another filter.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = { vm.loadHomeTorrents(reset = true) },
+                    enabled = !state.homeLoading,
+                ) { Text("Retry") }
             }
+        }
 
-            state.homeTorrents.isEmpty() -> {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(32.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
+        else -> LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 12.dp,
+                end = 12.dp,
+                top = headerHeight + 4.dp,
+                bottom = 4.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = state.error ?: "No torrents on this page. Try another filter.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "Page ${state.homePage} · ${state.homeTorrents.size} shown",
+                        style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = { vm.loadHomeTorrents(reset = true) },
-                        enabled = !state.homeLoading,
-                    ) { Text("Retry") }
+                    Spacer(Modifier.weight(1f))
+                    if (state.homeLoading) {
+                        ExpressiveLoader(size = 18.dp)
+                    }
                 }
             }
-
-            else -> {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemsIndexed(
+                state.homeTorrents,
+                key = { _, torrent -> torrent.id },
+            ) { index, torrent ->
+                TorrentResultCard(
+                    torrent = torrent,
+                    enabled = !state.busy,
+                    onClick = { vm.openTorrent(torrent.id) },
+                    onDownload = { vm.download(torrent.id, torrent.title) },
+                    downloading = state.busy && state.downloadingId == torrent.id,
+                    modifier = Modifier.staggeredAppear(index),
+                )
+            }
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Page ${state.homePage} · ${state.homeTorrents.size} shown",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.weight(1f))
-                            if (state.homeLoading) {
-                                ExpressiveLoader(size = 18.dp)
-                            }
-                        }
-                    }
-                    itemsIndexed(
-                        state.homeTorrents,
-                        key = { _, torrent -> torrent.id },
-                    ) { index, torrent ->
-                        TorrentResultCard(
-                            torrent = torrent,
-                            enabled = !state.busy,
-                            onClick = { vm.openTorrent(torrent.id) },
-                            onDownload = { vm.download(torrent.id, torrent.title) },
-                            downloading = state.busy && state.downloadingId == torrent.id,
-                            modifier = Modifier.staggeredAppear(index),
-                        )
-                    }
-                    item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TextButton(
-                                onClick = { vm.loadHomeTorrents(reset = false) },
-                                enabled = state.homeHasNext && !state.homeLoading,
-                            ) {
-                                Text(if (state.homeHasNext) "Load next page" else "End of list")
-                            }
-                        }
+                    TextButton(
+                        onClick = { vm.loadHomeTorrents(reset = false) },
+                        enabled = state.homeHasNext && !state.homeLoading,
+                    ) {
+                        Text(if (state.homeHasNext) "Load next page" else "End of list")
                     }
                 }
             }

@@ -63,7 +63,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -177,6 +179,7 @@ private val TABS = listOf(
 private sealed interface Route {
     data class Tab(val index: Int) : Route
     data object Profile : Route
+    data class Member(val id: String) : Route
     data class Torrent(val detail: TorrentDetail?, val id: String) : Route
     data class Board(val board: ForumBoard?, val id: String) : Route
     data class Topic(val topic: ForumTopicPage?, val id: String) : Route
@@ -190,6 +193,7 @@ private sealed interface Route {
 private fun routeKey(route: Route): String = when (route) {
     is Route.Tab -> "tab:${route.index}"
     Route.Profile -> "profile"
+    is Route.Member -> "member:${route.id}"
     is Route.Torrent -> "torrent:${route.id}"
     is Route.Board -> "board:${route.id}"
     is Route.Topic -> "topic:${route.id}"
@@ -202,11 +206,12 @@ private fun routeKey(route: Route): String = when (route) {
 
 private fun routeRank(route: Route): Int = when (route) {
     is Route.Tab -> route.index
-    Route.Profile -> TABS.size + 4
+    Route.Profile -> TABS.size
     is Route.Over -> TABS.size + when (route.overlay) {
         is Overlay.ReferenceArticle, is Overlay.RequestDetail -> 2
         else -> 1
     }
+    is Route.Member -> TABS.size + 4
     else -> TABS.size + 3
 }
 
@@ -248,8 +253,7 @@ private fun peekRouteFor(route: Route, state: UiState): Route? = when (route) {
         if (state.mediaDetailId.isNotBlank()) {
             Route.Media(state.mediaDetail, state.mediaDetailId, state.mediaDetailKind)
         } else if (state.showProfile) Route.Profile else Route.Tab(state.tab)
-    Route.Profile -> when {
-        state.viewingUserId.isBlank() -> Route.Tab(state.tab)
+    is Route.Member -> when {
         state.torrentDetailId.isNotBlank() ->
             Route.Torrent(state.torrentDetail, state.torrentDetailId)
         state.forumTopicId.isNotBlank() -> Route.Topic(state.forumTopic, state.forumTopicId)
@@ -260,8 +264,10 @@ private fun peekRouteFor(route: Route, state: UiState): Route? = when (route) {
         state.watchlistsOpen -> Route.Watchlists
         state.featuredOpen -> Route.Featured
         state.overlay != null -> Route.Over(state.overlay)
+        state.showProfile -> Route.Profile
         else -> Route.Tab(state.tab)
     }
+    Route.Profile -> Route.Tab(state.tab)
     is Route.Board, Route.Watchlists, Route.Featured ->
         if (state.showProfile) Route.Profile else Route.Tab(state.tab)
     is Route.Tab -> null
@@ -293,7 +299,7 @@ private fun AppRoot(vm: MainViewModel) {
             val overlay = state.overlay
             val route: Route = when {
                 // A member profile is a detail route pushed over the torrent/search it came from.
-                state.viewingUserId.isNotBlank() -> Route.Profile
+                state.viewingUserId.isNotBlank() -> Route.Member(state.viewingUserId)
                 state.torrentDetailId.isNotBlank() ->
                     Route.Torrent(state.torrentDetail, state.torrentDetailId)
                 state.forumTopicId.isNotBlank() ->
@@ -311,7 +317,7 @@ private fun AppRoot(vm: MainViewModel) {
             }
 
             val goBack: (() -> Unit)? = when (route) {
-                Route.Profile -> vm::closeProfile
+                Route.Profile, is Route.Member -> vm::closeProfile
                 is Route.Torrent -> vm::closeTorrent
                 is Route.Topic -> vm::closeForumTopic
                 is Route.Board -> vm::closeForumBoard
@@ -324,6 +330,7 @@ private fun AppRoot(vm: MainViewModel) {
             }
 
             val backProgress = remember { Animatable(0f) }
+            var instantBack by remember { mutableStateOf(false) }
             val stopSpring = spring<Float>(
                 dampingRatio = 0.82f,
                 stiffness = Spring.StiffnessMediumLow,
@@ -338,12 +345,22 @@ private fun AppRoot(vm: MainViewModel) {
                         progress.collect { event ->
                             backProgress.snapTo(event.progress.coerceIn(0f, 1f))
                         }
-                        // Committed: let the screen finish gliding away, then swap routes.
-                        if (!reduced) {
-                            backProgress.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
+                        // Committed: finish sliding the card off to the right while the real
+                        // previous screen underneath grows back to full size, then swap routes
+                        // without replaying a second transition.
+                        if (!reduced && backProgress.value < 1f) {
+                            val remaining = 1f - backProgress.value
+                            backProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(
+                                    durationMillis = (remaining * 220f).toInt().coerceAtLeast(70),
+                                    easing = FastOutSlowInEasing,
+                                ),
+                            )
                         }
-                        backProgress.snapTo(0f)
+                        instantBack = true
                         goBack?.invoke()
+                        backProgress.snapTo(0f)
                     } catch (cancelled: CancellationException) {
                         // Released early (or interrupted by a new gesture): the screen must still
                         // spring back, so finish the animation outside the cancelled context.
@@ -356,18 +373,23 @@ private fun AppRoot(vm: MainViewModel) {
             } else {
                 BackHandler(enabled = goBack != null) { goBack?.invoke() }
             }
-            LaunchedEffect(routeKey(route)) { backProgress.snapTo(0f) }
+            LaunchedEffect(routeKey(route)) {
+                backProgress.snapTo(0f)
+                // The predictive commit already drew the entire back transition; do not let
+                // AnimatedContent animate the same route change a second time.
+                if (instantBack) instantBack = false
+            }
 
             Box(Modifier.fillMaxSize()) {
-                // The real destination underneath peeks out while the current screen shrinks,
-                // slides and rounds its corners under the finger (M3 Expressive predictive back).
+                // The real destination underneath peeks out while the current screen slides
+                // right like a card and the previous page grows back underneath it.
                 if (peekRoute != null) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
                                 val progress = backProgress.value.coerceIn(0f, 1f)
-                                val scale = 0.90f + progress * 0.10f
+                                val scale = 0.94f + progress * 0.06f
                                 scaleX = scale
                                 scaleY = scale
                             },
@@ -377,7 +399,7 @@ private fun AppRoot(vm: MainViewModel) {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    alpha = 0.04f + backProgress.value.coerceIn(0f, 1f) * 0.14f
+                                    alpha = 0.04f + backProgress.value.coerceIn(0f, 1f) * 0.08f
                                 }
                                 .background(MaterialTheme.colorScheme.scrim),
                         )
@@ -388,12 +410,15 @@ private fun AppRoot(vm: MainViewModel) {
                         .fillMaxSize()
                         .graphicsLayer {
                             val progress = backProgress.value.coerceIn(0f, 1f)
-                            val scale = 1f - progress * 0.1f
+                            val scale = 1f - progress * 0.08f
                             scaleX = scale
                             scaleY = scale
-                            translationX = progress * 28.dp.toPx()
-                            shape = RoundedCornerShape((progress * 32f).dp)
+                            // Slide the whole card clear to the right as the finger moves, so
+                            // the previous page is genuinely revealed (not just an edge preview).
+                            translationX = progress * size.width
+                            shape = RoundedCornerShape((progress * 28f).dp)
                             clip = true
+                            shadowElevation = progress * 18.dp.toPx()
                         },
                     topBar = {
                     TbdTopBar(
@@ -435,7 +460,7 @@ private fun AppRoot(vm: MainViewModel) {
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
                             val forward = routeRank(targetState) >= routeRank(initialState)
-                            if (reduced) {
+                            if (reduced || instantBack) {
                                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                             } else {
                                 // Enter springs forward in Expressive style; the outgoing
@@ -488,7 +513,7 @@ private fun AppRoot(vm: MainViewModel) {
 @Composable
 private fun RouteContent(route: Route, state: UiState, vm: MainViewModel) {
     when (route) {
-        Route.Profile -> ProfileScreen(state, vm)
+        Route.Profile, is Route.Member -> ProfileScreen(state, vm)
         is Route.Torrent -> TorrentDetailScreen(route.detail, state, vm)
         is Route.Topic -> ForumTopicScreen(state, vm, route.topic)
         is Route.Board -> ForumBoardScreen(state, vm, route.board)

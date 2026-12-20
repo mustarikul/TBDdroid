@@ -131,7 +131,7 @@ class TbdSession(context: Context) {
     /** Another member's profile page (account-details.php?id=...), without own activity. */
     suspend fun userProfile(id: String): UserProfile {
         val html = getHtml(Tbd.userProfileUrl(id))
-        return TbdParser.parseAccount(html)
+        return TbdParser.parseAccount(html, expectedUserId = id)
     }
 
     /** The home page's Torrents block, fetched from the same endpoint its own JS uses. */

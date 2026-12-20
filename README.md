@@ -7,12 +7,17 @@ the forums, a personal shelf and notifications, community requests, Seedbonus an
 overviews, a reference hub (Rules, FAQ, user classes, teams), a daily update check, and
 downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.11.1 “Personal” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.11.2 “Personal” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
 
-0.11.1 fixes: back from Profile → You pages returns to the profile; opening another
-member's profile (uploader/commenter) no longer replaces the signed-in user's profile or
-avatar; predictive back now peeks at the real parent screen (including Profile); list rows
-no longer fade as they scroll; Settings cards fill the width.
+0.11.2 fixes: predictive back now slides the whole current page off to the right like a
+card, revealing much more of the real previous page, and the committed gesture swaps to
+that page without replaying a second transition; other members' profiles (uploader,
+commenter, user search) parse from the main content column instead of the signed-in
+user's sidebar card and show public profile details; all copy buttons are removed;
+comments start at four rows with a “Show more comments” button; the screenshots card is a
+full-width pager with per-image loading indicators and opens previews in-app; the
+Torrents and Search headers slide away while scrolling down and return on scroll up while
+the TorrentBD top bar stays fixed.
 
 ## Features
 
@@ -22,8 +27,9 @@ no longer fade as they scroll; Settings cards fill the width.
   fling in the Exclusives carousel, animated indicators and counters, bouncy press feedback,
   a colourful rounded-arc loader, and Material 3 Expressive predictive back on Android 13+:
   while the back gesture is held, the real previous screen (with its header and tab bar) is
-  revealed underneath while the current screen shrinks, slides and rounds its corners; an
-  early release springs it back, a completed gesture glides it away before the routes swap.
+  revealed underneath while the whole current screen slides to the right like a card and
+  rounds its corners; an early release springs it back, and a completed gesture finishes the
+  card slide and swaps directly to the revealed page without a second transition.
   Motion respects the system animator scale and falls back to a plain fade or static
   indicator when it is off.
 - Loading screens: tapping a torrent, forum section, forum topic or the profile opens that

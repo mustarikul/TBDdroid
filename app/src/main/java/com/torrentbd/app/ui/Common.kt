@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FileDownload
@@ -33,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +48,7 @@ import com.torrentbd.app.TbdImages
 import com.torrentbd.app.Torrent
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 /** True while the user has chosen "Data saver": posters and avatars are left unloaded. */
 val LocalDataSaver = staticCompositionLocalOf { false }
@@ -69,6 +72,53 @@ fun PosterImage(
             )
         }
     }
+}
+
+
+/**
+ * Modern scroll-aware headers: hide the in-page controls while a list scrolls down and
+ * bring them back on the first upward drag. A small delta is accumulated so finger jitter
+ * does not toggle the header; at the top of the list the header is always shown.
+ */
+@Composable
+fun rememberScrollAwareHeader(listState: LazyListState, enabled: Boolean = true): Boolean {
+    var visible by remember { mutableStateOf(true) }
+    LaunchedEffect(listState, enabled) {
+        if (!enabled) {
+            visible = true
+            return@LaunchedEffect
+        }
+        var lastPosition = -1L
+        var accumulated = 0L
+        snapshotFlow {
+            listState.firstVisibleItemIndex.toLong() * 100_000L +
+                listState.firstVisibleItemScrollOffset.toLong()
+        }.distinctUntilChanged().collect { position ->
+            if (lastPosition < 0L) lastPosition = position
+            val delta = position - lastPosition
+            lastPosition = position
+            val atTop = listState.firstVisibleItemIndex == 0 &&
+                listState.firstVisibleItemScrollOffset <= 4
+            if (atTop) {
+                visible = true
+                accumulated = 0L
+            } else if (delta != 0L) {
+                if (accumulated != 0L && (delta > 0L) != (accumulated > 0L)) {
+                    accumulated = delta
+                } else {
+                    accumulated += delta
+                }
+                if (accumulated > 24L) {
+                    visible = false
+                    accumulated = 0L
+                } else if (accumulated < -24L) {
+                    visible = true
+                    accumulated = 0L
+                }
+            }
+        }
+    }
+    return visible
 }
 
 /**

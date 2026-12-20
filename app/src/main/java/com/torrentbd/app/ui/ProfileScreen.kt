@@ -135,14 +135,15 @@ private fun MemberProfileContent(profile: UserProfile) {
                 }
             }
         }
-        if (profile.rows.isNotEmpty()) {
+        val details = (profile.rows + profile.extra).distinctBy { it.first }
+        if (details.isNotEmpty()) {
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        profile.rows.forEach { (label, value) ->
+                        details.forEach { (label, value) ->
                             Row(verticalAlignment = Alignment.Top) {
                                 Text(
                                     text = label,
@@ -160,6 +161,14 @@ private fun MemberProfileContent(profile: UserProfile) {
                         }
                     }
                 }
+            }
+        } else if (!profile.avatarUrl.isNullOrBlank() || profile.username.isNotBlank()) {
+            item {
+                Text(
+                    text = "This member has not shared any public profile details.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

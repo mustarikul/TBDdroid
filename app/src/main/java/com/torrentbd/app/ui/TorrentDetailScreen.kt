@@ -27,7 +27,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -60,12 +59,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.SubcomposeAsyncImage
+import coil.compose.SubcomposeAsyncImageContent
+import coil.request.ImageRequest
 import com.torrentbd.app.TbdImages
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,6 +105,7 @@ fun TorrentDetailScreen(detail: TorrentDetail?, state: UiState, vm: MainViewMode
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: MainViewModel) {
     val downloading = state.busy && state.downloadingId == detail.downloadId
@@ -114,8 +116,8 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
     var slot = 0
     fun nextSlot(): Int = slot++
     val uri = LocalUriHandler.current
-    val clipboard = LocalClipboardManager.current
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
+    var visibleComments by remember(detail.id) { mutableStateOf(4) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -292,13 +294,7 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
 
         if (detail.description.isNotBlank()) {
             item(key = "description") {
-                DetailCard(
-                    title = "Description",
-                    slot = nextSlot(),
-                    action = {
-                        CopyButton(onClick = { clipboard.setText(AnnotatedString(detail.description)) })
-                    },
-                ) {
+                DetailCard(title = "Description", slot = nextSlot()) {
                     Text(
                         text = detail.description,
                         style = MaterialTheme.typography.bodySmall,
@@ -320,15 +316,10 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
         items(detail.mediaInfo.size, key = { "media-$it" }) { index ->
             val section = detail.mediaInfo[index]
             var expanded by remember(section.title) { mutableStateOf(true) }
-            val plain = buildString {
-                appendLine(section.title)
-                section.rows.forEach { (label, value) -> appendLine("$label: $value") }
-            }.trim()
             DetailCard(
                 title = section.title,
                 slot = nextSlot(),
                 action = {
-                    CopyButton(onClick = { clipboard.setText(AnnotatedString(plain)) })
                     IconButton(onClick = { expanded = !expanded }) {
                         Icon(
                             if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -350,19 +341,34 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
         if (detail.screenshots.isNotEmpty()) {
             item(key = "screenshots") {
                 DetailCard(title = "Screenshots (${detail.screenshots.size})", slot = nextSlot()) {
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        itemsIndexed(detail.screenshots) { index, url ->
-                            PosterImage(
-                                url = url,
+                    val pagerState = rememberPagerState(pageCount = { detail.screenshots.size })
+                    Box(Modifier.fillMaxWidth()) {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { page ->
+                            ScreenshotImage(
+                                url = detail.screenshots[page],
+                                contentDescription = "Screenshot ${page + 1}",
                                 modifier = Modifier
-                                    .width(200.dp)
+                                    .fillMaxWidth()
                                     .aspectRatio(16f / 9f)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .clickable { viewerIndex = index },
-                                contentDescription = "Screenshot",
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { viewerIndex = page },
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.Black.copy(alpha = 0.6f),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(8.dp),
+                        ) {
+                            Text(
+                                text = "${pagerState.currentPage + 1} / ${detail.screenshots.size}",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                             )
                         }
                     }
@@ -404,8 +410,10 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
+                    val shown = minOf(visibleComments, state.comments.size)
+                    val total = state.commentsTotal ?: state.comments.size
                     Text(
-                        text = "Showing page ${state.commentsPage} of comments.",
+                        text = "Showing $shown of $total comments.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -414,7 +422,7 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
         }
 
         itemsIndexed(
-            state.comments,
+            state.comments.take(visibleComments),
             key = { index, comment -> "comment-$index-${comment.id}-${comment.author}" },
         ) { index, comment ->
             Card(Modifier.fillMaxWidth().staggeredAppear(nextSlot())) {
@@ -463,23 +471,28 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
 
         if (state.comments.isNotEmpty() || state.commentsHasNext) {
             item(key = "comments-footer") {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (state.commentsLoading) {
+                val hiddenLoaded = state.comments.size > visibleComments
+                val canLoadMore = state.commentsHasNext
+                if (state.commentsLoading) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         ExpressiveLoader(size = 18.dp)
-                    } else {
+                    }
+                } else if (hiddenLoaded || canLoadMore) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         TextButton(
-                            onClick = vm::loadMoreComments,
-                            enabled = state.commentsHasNext,
-                        ) {
-                            Text(
-                                if (state.commentsHasNext) "Load more comments"
-                                else "All comments loaded",
-                            )
-                        }
+                            onClick = {
+                                visibleComments += 4
+                                if (!hiddenLoaded && canLoadMore) vm.loadMoreComments()
+                            },
+                        ) { Text("Show more comments") }
                     }
                 }
             }
@@ -545,7 +558,6 @@ private fun ScreenshotViewer(
     val pagerState = rememberPagerState(initialPage = initialIndex, pageCount = { urls.size })
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
-    val context = androidx.compose.ui.platform.LocalContext.current
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
         scale = (scale * zoomChange).coerceIn(1f, 5f)
         offset = if (scale > 1f) offset + panChange else Offset.Zero
@@ -573,9 +585,8 @@ private fun ScreenshotViewer(
                         .transformable(transformState),
                     contentAlignment = Alignment.Center,
                 ) {
-                    AsyncImage(
-                        model = urls[page],
-                        imageLoader = TbdImages.loader(context),
+                    ScreenshotImage(
+                        url = urls[page],
                         contentDescription = "Screenshot ${page + 1}",
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
@@ -619,12 +630,44 @@ private fun ScreenshotViewer(
     }
 }
 
+/** Screenshot thumbnail / preview with a loader until the image is ready. */
 @Composable
-private fun CopyButton(onClick: () -> Unit) {
-    TextButton(onClick = onClick) {
-        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.width(15.dp))
-        Spacer(Modifier.width(4.dp))
-        Text("Copy")
+private fun ScreenshotImage(
+    url: String,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+) {
+    val context = LocalContext.current
+    Box(
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (url.isBlank() || LocalDataSaver.current) {
+            Text(
+                text = if (url.isBlank()) "No image" else "Data saver is on",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            SubcomposeAsyncImage(
+                model = ImageRequest.Builder(context).data(url).crossfade(true).build(),
+                imageLoader = TbdImages.loader(context),
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                when (painter.state) {
+                    is AsyncImagePainter.State.Loading -> ExpressiveLoader(size = 28.dp)
+                    is AsyncImagePainter.State.Error -> Text(
+                        text = "Couldn't load image",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    else -> SubcomposeAsyncImageContent()
+                }
+            }
+        }
     }
 }
 

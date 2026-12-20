@@ -2128,25 +2128,67 @@ object TbdParser {
      *   img.avatar, .card-title .tbdrank (username), the next .tbdrank (rank),
      *   table.profile-info-table tr > td(label) + td(value),
      *   and the profile panel's .cr-label / .cr-value pairs (Joined, Country, ...).
+     *
+     * The page also keeps the signed-in user's quick card in #left-block, so the main
+     * content is preferred and #left-block is only a fallback. Otherwise viewing another
+     * member's profile would show the signed-in user's card instead.
      */
-    fun parseAccount(html: String): UserProfile {
+    fun parseAccount(html: String, expectedUserId: String = ""): UserProfile {
         val doc = Jsoup.parse(html)
+        val content = doc.clone().also { it.select("#left-block").remove() }
+        val primary = parseAccountRoot(content, expectedUserId)
+        val hasProfile = primary.username.isNotEmpty() || primary.rows.isNotEmpty() ||
+            primary.extra.isNotEmpty()
+        return if (hasProfile) primary else parseAccountRoot(doc, expectedUserId)
+    }
 
-        val table = doc.selectFirst("table.profile-info-table")
-        val card = table?.closest(".card") ?: doc.selectFirst("#left-block") ?: doc.body()
+    private fun parseAccountRoot(root: Document, expectedUserId: String): UserProfile {
+        val profileContainer = root.selectFirst(".profile-tib-container")
+        val table = root.selectFirst("#middle-block table.profile-info-table")
+            ?: profileContainer?.selectFirst("table.profile-info-table")
+            ?: profileContainer?.selectFirst("table")
+            ?: root.selectFirst("#right-block table.profile-info-table")
+            ?: root.selectFirst("table.profile-info-table")
 
-        val nameNode = card.selectFirst(".card-title .tbdrank")
-            ?: doc.selectFirst(".profile-tib-container h5 .tbdrank")
-            ?: doc.selectFirst(".tbdrank")
-        val username = nameNode?.text()?.trim().orEmpty()
+        val card = table?.closest(".card")
+            ?: profileContainer?.closest(".card")
+            ?: profileContainer
+            ?: root.selectFirst("#middle-block .card")
+            ?: root.selectFirst(".card")
+            ?: root.selectFirst("#middle-block")
+            ?: root.body()
+        val scope = card ?: root.body()
 
-        val rank = card.select(".tbdrank").firstOrNull { !it.text().trim().equals(username, ignoreCase = true) }
-            ?.text()?.trim().orEmpty()
-            .ifEmpty {
-                doc.selectFirst(".u-rank-text")?.text()?.trim().orEmpty()
-            }
+        val nameNode = scope.selectFirst(".card-title .tbdrank")
+            ?: scope.selectFirst("h5 .tbdrank")
+            ?: scope.selectFirst(".profile-tib-container h5 .tbdrank")
+            ?: scope.selectFirst(".profile-tib-container .tbdrank")
+            ?: profileContainer?.selectFirst("h5")
+            ?: scope.selectFirst(".tbdrank")
+            ?: root.selectFirst("#middle-block .tbdrank")
+            ?: root.selectFirst(".tbdrank")
+        val username = clean(nameNode?.text().orEmpty()).ifEmpty {
+            val title = scope.selectFirst(".card-title")?.clone()
+            title?.select("i")?.remove()
+            clean(title?.text().orEmpty())
+        }
 
-        val avatarNode = doc.selectFirst("img.up-avatar") ?: doc.selectFirst("img.avatar")
+        val rankNode = scope.select(".tbdrank").firstOrNull {
+            val text = clean(it.text())
+            text.isNotEmpty() && !text.equals(username, ignoreCase = true)
+        } ?: profileContainer?.selectFirst(".u-rank-text")
+            ?: root.selectFirst("#middle-block .u-rank-text")
+            ?: root.selectFirst(".u-rank-text")
+        val rank = clean(rankNode?.text().orEmpty())
+
+        val avatarNode = scope.selectFirst("img.up-avatar")
+            ?: scope.selectFirst("img.avatar")
+            ?: profileContainer?.selectFirst("img.up-avatar")
+            ?: profileContainer?.selectFirst("img.avatar")
+            ?: root.selectFirst("#middle-block img.up-avatar")
+            ?: root.selectFirst("#middle-block img.avatar")
+            ?: root.selectFirst("img.up-avatar")
+            ?: root.selectFirst("img.avatar")
         val avatar = avatarNode?.let {
             val og = it.attr("data-src-og").trim()
             if (og.isNotEmpty()) og else it.attr("src").trim()
@@ -2163,22 +2205,24 @@ object TbdParser {
             label to value
         }.orEmpty().distinctBy { it.first }
 
-        val extra = doc.select(".cr-wrapper").mapNotNull { block ->
+        val extra = root.select(".cr-wrapper").mapNotNull { block ->
             val label = clean(block.selectFirst(".cr-label")?.text())
             val raw = clean(block.selectFirst(".cr-value")?.text())
             val value = raw.removePrefix(":").trim()
             if (label.isEmpty() || value.isEmpty() || value == "-") null else label to value
         }.distinctBy { it.first }
 
-        val userId = sequenceOf(
-            doc.selectFirst("input[name=uid], input[name=user_id], input[name=userId]")?.attr("value"),
-            doc.selectFirst("[data-user-id]")?.attr("data-user-id"),
-            doc.selectFirst("a[href*='account-details.php?id=']")?.attr("href")
-                ?.let { Regex("id=(\\d+)").find(it)?.groupValues?.get(1) },
-            Regex("account-details\\.php\\?id=(\\d+)").find(html)?.groupValues?.get(1),
-            Regex("(?:user_id|userId|uid)[\\\"']?\\s*[:=]\\s*[\\\"']?(\\d{1,10})")
-                .find(html)?.groupValues?.get(1),
-        ).map { it?.trim().orEmpty() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        val userId = expectedUserId.trim().ifEmpty {
+            sequenceOf(
+                scope.selectFirst("input[name=uid], input[name=user_id], input[name=userId]")?.attr("value"),
+                scope.selectFirst("[data-user-id]")?.attr("data-user-id"),
+                scope.selectFirst("a[href*='account-details.php?id=']")?.attr("href")
+                    ?.let { Regex("id=(\\d+)").find(it)?.groupValues?.get(1) },
+                Regex("account-details\\.php\\?id=(\\d+)").find(root.html())?.groupValues?.get(1),
+                Regex("(?:user_id|userId|uid)[\\\"']?\\s*[:=]\\s*[\\\"']?(\\d{1,10})")
+                    .find(root.html())?.groupValues?.get(1),
+            ).map { it?.trim().orEmpty() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        }
 
         return UserProfile(
             username = username,
