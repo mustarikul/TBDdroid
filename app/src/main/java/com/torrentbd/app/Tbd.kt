@@ -363,6 +363,7 @@ data class ForumPost(
     val posted: String,
     val body: String,
     val likes: String,
+    val quote: String = "",
 )
 
 data class ForumTopicPage(
@@ -1185,6 +1186,9 @@ object TbdParser {
                 ?: clean(container.selectFirst(".posted-on")?.text())
             val bodyNode = container.selectFirst(".post-body .post-body")
                 ?: container.selectFirst(".post-body")
+            val quoteNode = bodyNode?.selectFirst("blockquote, .quote, .quoted, .quote-message")
+            val quote = quoteNode?.text()?.trim().orEmpty()
+            quoteNode?.remove()
             val body = bodyNode?.wholeText()
                 ?.replace('\u00A0', ' ')
                 ?.lines()
@@ -1201,6 +1205,7 @@ object TbdParser {
                 posted = posted,
                 body = body,
                 likes = likes,
+                quote = quote,
             )
         }
 

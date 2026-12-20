@@ -4,7 +4,7 @@ An unofficial, personal Android client for browsing TorrentBD: the Exclusives sh
 home-page Torrents feed, search, torrent details, your live Activity, the forums, and
 downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.6.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.7.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
 
 ## Features
 
@@ -24,13 +24,13 @@ Version 0.6.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34
 - **Exclusives** tab: the home page's showcase as a swipeable card deck, with poster, size and
   seeder/leecher/completed counts
 - **Torrents** tab: the same feed as the website's home-page Torrents block — All / Staff Picks /
-  Trending, category filters, paging, and a search shortcut
+  Trending, category filters, and paging; search lives in its own tab
 - **Search** tab: `ajsearch.php` with category, sort and freeleech/internal/active filters
 - Tapping any torrent opens its own page: IMDb rating with a link to IMDb, grouped sections
   for torrent and media details, the description, screenshots, the file list and the
   download button
 - **Forums** tab: latest topics, every forum section grouped like the website, and topic pages
-  with the original post and replies
+  with the original post, replies and visibly separated quoted text
 - Profile screen with account details and **live Activity** counters plus the torrents behind
   them (`activities.php`)
 - **Settings** tab with light/dark/system appearance and an app-wide text-size slider,

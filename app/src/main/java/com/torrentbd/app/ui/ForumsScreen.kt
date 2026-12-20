@@ -428,10 +428,32 @@ private fun ForumPostCard(post: ForumPost, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(8.dp))
             SelectionContainer {
-                Text(
-                    text = post.body.ifBlank { "(no text)" },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (post.quote.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = MaterialTheme.shapes.medium,
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(10.dp)) {
+                                HorizontalDivider(
+                                    modifier = Modifier.width(3.dp).height(44.dp),
+                                    thickness = 3.dp,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = post.quote,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    Text(
+                        text = post.body.ifBlank { "(no text)" },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             }
         }
     }
