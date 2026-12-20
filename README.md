@@ -4,7 +4,7 @@ An unofficial, personal Android client for browsing TorrentBD: the Exclusives sh
 home-page Torrents feed, search, torrent details, your live Activity, the forums, and
 downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.8.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.9.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
 
 ## Features
 
@@ -12,9 +12,12 @@ Version 0.8.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34
   adaptive launcher icon (monochrome layer on Android 13+)
 - Material 3 Expressive-style motion: horizontal shared-axis screen transitions, spring page
   fling in the Exclusives carousel, animated indicators and counters, bouncy press feedback,
-  a colourful rounded-arc loader, and a predictive-back scale-and-round return gesture on
-  Android 13+. Motion respects the system animator scale and falls back to a plain fade or
-  static indicator when it is off.
+  a colourful rounded-arc loader, and Material 3 Expressive predictive back on Android 13+:
+  while the back gesture is held, the real previous screen (with its header and tab bar) is
+  revealed underneath while the current screen shrinks, slides and rounds its corners; an
+  early release springs it back, a completed gesture glides it away before the routes swap.
+  Motion respects the system animator scale and falls back to a plain fade or static
+  indicator when it is off.
 - Loading screens: tapping a torrent, forum section, forum topic or the profile opens that
   screen immediately with a centered loader while its page request is in flight; Search shows
   one while a query loads, and downloads show progress in place of the download icon. Notices
@@ -26,11 +29,29 @@ Version 0.8.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34
 - **Torrents** tab: the same feed as the website's home-page Torrents block — All / Staff Picks /
   Trending, category filters, and paging; search lives in its own tab
 - **Search** tab: `ajsearch.php` with category, sort and freeleech/internal/active filters
-- Tapping any torrent opens its own page: IMDb rating with a link to IMDb, grouped sections
-  for torrent and media details, the description, screenshots, the file list and the
-  download button
+- Tapping any torrent opens its own page, built from the detail page plus the description
+  fragment the site injects with `ajloaddescr.php`:
+  - hero with poster, title, clickable IMDb rating badge and the **Download .torrent** button
+  - **Ratings**: IMDb, Rotten Tomatoes, Metacritic, TMDb and TBD users scores in chips, when
+    the torrent is linked to a movie / series record
+  - **Story**: the record's plot summary
+  - **About**: genre, language and record facts (Premiered / Released, Seasons, Status,
+    Platform, Runtime, Director, Writer, Stars, ...)
+  - **Description**: the uploader's prose, with decorative ASCII art, raw MediaInfo dumps
+    and banners filtered out
+  - grouped **Torrent details** / **Languages & subtitles** / **Media info** / **More details**
+    cards; audio and subtitle languages come from the site's tooltips, badges such as
+    Freeleech from the icons, and Stats from the tooltip row
+  - **MediaInfo** cards for General, Video, Audio and Subtitle (codec, resolution, bit rates,
+    channels, languages, ...), parsed from the description's `bbcc-mictr` widget
+  - **Screenshots**: the uploader's gallery shown as a horizontal 16:9 strip, opened full
+    size in the browser on tap
+  - the file list with per-file sizes
 - **Forums** tab: latest topics, every forum section grouped like the website, and topic pages
-  with the original post, replies and visibly separated quoted text
+  with the original post, replies and properly rendered quotes — the site's
+  `div.quote-block` (author in `.title`, quoted text in `.body`) is shown as an indented card
+  with the quoted author above the quoted text, and the reply below it; `<br>` line breaks in
+  posts and quotes are preserved
 - Profile screen with account details and **live Activity** counters plus the torrents behind
   them (`activities.php`)
 - **Settings** tab with light/dark/system appearance and an app-wide text-size slider,
@@ -71,6 +92,7 @@ agent is `WebSettings.getDefaultUserAgent()`, matching the WebView — required 
 | Home Torrents feed | `POST /ajgettorrents.php` |
 | Search | `POST /ajsearch.php` |
 | One torrent | `GET /torrents-details.php?id=TORRENT_ID` |
+| Torrent description | `POST /ajloaddescr.php` with form field `i=TORRENT_ID` (the fragment the detail page injects into `#description`: MediaInfo, screenshots, notes) |
 | Download | `GET /download.php?id=TORRENT_ID` |
 | Account | `GET /account-details.php` |
 | Activity | `GET /activities.php` |
@@ -117,7 +139,21 @@ The response is HTML: `table.kuddus-torrents-table tr` with `a.ttorr-title`,
 only carries `↑ … ↓ …` placeholders, so the app combines both pages.
 
 **Forums** — `forums.php` is a stack of cards: `Latest Forum Topics`, then `Forum: <group>`
-sections. Topic pages use `.post-container`, `.posted-by`, `.posted-on` and `.post-body`.
+sections. Topic pages use `.post-container`, `.posted-by`, `.posted-on` and `.post-body`
+(an inner `.post-body` holds the written reply). Quotes inside a reply are
+`div.quote-block` → `.title` (`<b>author</b> wrote:`) and `a > .body` with the quoted text;
+the parser also accepts `blockquote` / `.quote` as a fallback.
+
+**Torrent detail markup** — `table.torrent-info tr` holds `Size`, `Category`, `Audio`,
+`Subtitle` (language names in `img[data-tippy-content]`), `Uploaded`, `Last Active`,
+`Swarm Speed` / `Connectable` (filled by scripts, skipped while placeholders), and `Stats`
+(`div.stats[data-tooltip]`: Views, Seedbonus Gifted). Files are `table.striped tr`. The
+rating and facts block is `div.timdb`: `.inl-rating[data-tippy-content]` with `.rating-val`
+for IMDb / Rotten Tomatoes / Metacritic / TMDb / TBD users, and `.imdb-data` rows
+(`.imdb-data-label` + value) for Premiered / Released, Seasons, Show Status, Platform,
+Runtime, Director, Writer, Stars, Plot. The description fragment carries MediaInfo as
+`div.bbcc-mictr > h6.sh6 + div.dvv` and screenshots as `img.img-responsive` inside a
+`<center>` gallery after a decorative "screenshots" heading.
 
 **Important:** every downloaded `.torrent` contains your personal passkey in its announce URL
 (`d8:announce71:https://tracker.torrentbd.net/…`). Anyone who gets the file gets your account.
