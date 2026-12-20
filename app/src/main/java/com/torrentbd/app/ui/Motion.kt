@@ -111,29 +111,14 @@ fun Modifier.bouncyClickable(
 }
 
 /**
- * A gentle fade-in for content that arrives from the network, staggered slightly for
- * adjacent rows. It only animates alpha so nothing shifts position while a screen
- * opens; under reduced motion it is an immediate state change.
+ * Kept for call-site compatibility with the 0.10/0.11 screens. Material 3 Expressive lists
+ * do not fade rows in and out as they scroll; lazy lists recycle their items, so a
+ * per-item entrance animation replayed every time a row entered the viewport. Screen-level
+ * motion is handled by the shared-axis transition in MainActivity instead.
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
-fun Modifier.staggeredAppear(index: Int = 0): Modifier {
-    val reduced = rememberReducedMotion()
-    val progress = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(reduced) {
-        if (reduced) {
-            progress.snapTo(1f)
-        } else {
-            delay((index.coerceIn(0, 5) * 22L).coerceAtMost(120L))
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 180),
-            )
-        }
-    }
-    return this.graphicsLayer {
-        alpha = progress.value.coerceIn(0f, 1f)
-    }
-}
+fun Modifier.staggeredAppear(index: Int = 0): Modifier = this
 
 /**
  * The Material 3 Expressive rotating ring: four rounded, colourful arc segments spin

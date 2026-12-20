@@ -44,9 +44,33 @@ import com.torrentbd.app.UserProfile
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 
-/** The signed-in user's profile, parsed from the site's account-details.php page. */
+/** The signed-in user's profile, or another member's profile opened from a link. */
 @Composable
 fun ProfileScreen(state: UiState, vm: MainViewModel) {
+    if (state.viewingUserId.isNotBlank()) {
+        val member = state.viewedProfile
+        when {
+            member == null && state.viewedProfileLoading -> LoadingScreen("Loading profile…")
+
+            member == null -> Column(
+                modifier = Modifier.fillMaxSize().padding(32.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = state.error ?: "Could not load this profile.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                TextButton(onClick = { vm.openUser(state.viewingUserId) }) { Text("Retry") }
+            }
+
+            else -> MemberProfileContent(member)
+        }
+        return
+    }
+
     val profile = state.profile
     when {
         profile == null && state.profileLoading -> {
@@ -70,6 +94,74 @@ fun ProfileScreen(state: UiState, vm: MainViewModel) {
         }
 
         else -> ProfileContent(profile, state, vm)
+    }
+}
+
+/** A read-only view of another member's profile (uploader, commenter, search result). */
+@Composable
+private fun MemberProfileContent(profile: UserProfile) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    ProfileAvatar(url = profile.avatarUrl, size = 96)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = profile.username.ifBlank { "Member" },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (profile.rank.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Surface(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Text(
+                                text = profile.rank,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (profile.rows.isNotEmpty()) {
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        profile.rows.forEach { (label, value) ->
+                            Row(verticalAlignment = Alignment.Top) {
+                                Text(
+                                    text = label,
+                                    modifier = Modifier.width(120.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = value,
+                                    modifier = Modifier.weight(1f),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

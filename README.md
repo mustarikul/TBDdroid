@@ -7,7 +7,12 @@ the forums, a personal shelf and notifications, community requests, Seedbonus an
 overviews, a reference hub (Rules, FAQ, user classes, teams), a daily update check, and
 downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.11.0 “Personal” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.11.1 “Personal” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+
+0.11.1 fixes: back from Profile → You pages returns to the profile; opening another
+member's profile (uploader/commenter) no longer replaces the signed-in user's profile or
+avatar; predictive back now peeks at the real parent screen (including Profile); list rows
+no longer fade as they scroll; Settings cards fill the width.
 
 ## Features
 

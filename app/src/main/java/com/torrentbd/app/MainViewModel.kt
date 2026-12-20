@@ -125,6 +125,11 @@ data class UiState(
     val profile: UserProfile? = null,
     val profileLoading: Boolean = false,
     val showProfile: Boolean = false,
+    // another member's profile opened from an uploader/comment link (kept apart from own profile)
+    val viewedProfile: UserProfile? = null,
+    val viewedProfileLoading: Boolean = false,
+    val viewingUserId: String = "",
+    val viewedFromProfile: Boolean = false,
 
     // appearance
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
@@ -617,7 +622,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (state.mediaDetailLoading && state.mediaDetailId == id) return
         state = state.copy(
             tab = 1,
-            showProfile = false,
             mediaDetail = null,
             mediaDetailId = id,
             mediaDetailKind = kind,
@@ -659,7 +663,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openFilmography(kind: Tbd.MediaKind, title: String, url: String) {
         if (url.isBlank()) return
         state = state.copy(
-            showProfile = false,
             filmographyOpen = true,
             filmographyActive = true,
             filmographyUrl = url,
@@ -728,7 +731,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openWatchlists(kind: Tbd.MediaKind) {
         state = state.copy(
             tab = 1,
-            showProfile = false,
             watchlistsOpen = true,
             watchlistKind = kind,
             watchlists = null,
@@ -767,7 +769,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openFeatured(previous: Boolean = false) {
         state = state.copy(
-            showProfile = false,
             featuredOpen = true,
             featuredPrevious = previous,
             featured = null,
@@ -814,7 +815,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Open the detail route straight away so its loading screen replaces the tap
         // immediately; the page data arrives into the already-open screen.
         state = state.copy(
-            showProfile = false,
             torrentDetail = null,
             torrentDetailId = id,
             torrentDetailLoading = true,
@@ -886,10 +886,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openProfile() {
-        // Clear the previous snapshot so the profile screen opens on its loading state
-        // until the fresh account details answer arrives.
+        // Profile is a root destination: close any detail/overlay above it so tapping the
+        // avatar always lands on the profile, then load a fresh snapshot.
         state = state.copy(
             showProfile = true,
+            overlay = null,
+            torrentDetail = null,
+            torrentDetailId = "",
+            torrentDetailLoading = false,
+            forumTopic = null,
+            forumTopicId = "",
+            forumTopicLoading = false,
+            forumTitle = "",
+            forumId = "",
+            forumBoard = null,
+            forumBoardLoading = false,
+            mediaDetail = null,
+            mediaDetailId = "",
+            mediaDetailLoading = false,
+            filmographyOpen = false,
+            filmographyActive = false,
+            watchlistsOpen = false,
+            featuredOpen = false,
+            comments = emptyList(),
+            commentsLoading = false,
+            viewingUserId = "",
+            viewedProfile = null,
+            viewedProfileLoading = false,
+            viewedFromProfile = false,
             profile = null,
             error = null,
         )
@@ -897,29 +921,40 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeProfile() {
-        state = state.copy(showProfile = false)
+        val keepProfile = state.viewingUserId.isNotBlank() && state.viewedFromProfile
+        state = state.copy(
+            showProfile = keepProfile,
+            viewingUserId = "",
+            viewedProfile = null,
+            viewedProfileLoading = false,
+            viewedFromProfile = false,
+        )
     }
 
     /** Opens another member's (or the signed-in user's) profile from an uploader link. */
     fun openUser(id: String) {
-        if (id.isBlank()) {
+        if (id.isBlank() || id == state.profile?.userId.orEmpty()) {
             openProfile()
             return
         }
+        // Keep the signed-in user's own profile (and top-bar avatar) untouched.
         state = state.copy(
             showProfile = true,
-            profile = null,
-            profileLoading = true,
+            viewingUserId = id,
+            viewedProfile = null,
+            viewedProfileLoading = true,
+            viewedFromProfile = state.showProfile,
             error = null,
         )
         viewModelScope.launch {
             runCatching { session.userProfile(id) }
-                .onSuccess { profile ->
-                    if (!state.showProfile) return@onSuccess
-                    state = state.copy(profile = profile, profileLoading = false)
+                .onSuccess { member ->
+                    if (!state.showProfile || state.viewingUserId != id) return@onSuccess
+                    state = state.copy(viewedProfile = member, viewedProfileLoading = false)
                 }
                 .onFailure { failure ->
-                    state = state.copy(profileLoading = false)
+                    if (state.viewingUserId != id) return@onFailure
+                    state = state.copy(viewedProfileLoading = false)
                     report(failure)
                 }
         }
@@ -963,7 +998,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openForum(id: String, title: String) {
         if (state.forumBoardLoading && state.forumId == id) return
         state = state.copy(
-            showProfile = false,
             forumTopic = null,
             forumTopicId = "",
             forumTopicLoading = false,
@@ -1001,7 +1035,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openForumTopic(id: String, title: String) {
         if (state.forumTopicLoading && state.forumTopicId == id) return
         state = state.copy(
-            showProfile = false,
             forumTopic = null,
             forumTopicLoading = true,
             forumTitle = title,
@@ -1249,7 +1282,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- 0.11.0 personal shelf
 
     fun openBookmarks() {
-        state = state.copy(overlay = Overlay.Bookmarks, showProfile = false, error = null)
+        state = state.copy(overlay = Overlay.Bookmarks, error = null)
         loadBookmarks(force = true)
     }
 
@@ -1270,7 +1303,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openDownloadHistory() {
-        state = state.copy(overlay = Overlay.DownloadHistory, showProfile = false, error = null)
+        state = state.copy(overlay = Overlay.DownloadHistory, error = null)
         loadDownloadHistory(reset = true)
     }
 
@@ -1370,7 +1403,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- full activity
 
     fun openActivity() {
-        state = state.copy(overlay = Overlay.Activity, showProfile = false, error = null)
+        state = state.copy(overlay = Overlay.Activity, error = null)
         loadActivityFull()
     }
 
@@ -1404,7 +1437,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- notifications
 
     fun openNotifications() {
-        state = state.copy(overlay = Overlay.Notifications, showProfile = false, error = null)
+        state = state.copy(overlay = Overlay.Notifications, error = null)
         loadNotifications()
     }
 
@@ -1526,7 +1559,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- requests
 
     fun openRequests() {
-        state = state.copy(overlay = Overlay.Requests, showProfile = false, error = null)
+        state = state.copy(overlay = Overlay.Requests, error = null)
         loadRequests(reset = true)
     }
 
@@ -1617,7 +1650,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openReseed() {
-        state = state.copy(overlay = Overlay.Reseed, showProfile = false, error = null)
+        state = state.copy(overlay = Overlay.Reseed, error = null)
         loadReseed(reset = true)
     }
 
@@ -1651,7 +1684,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- seedbonus
 
     fun openSeedbonus() {
-        state = state.copy(overlay = Overlay.Seedbonus, showProfile = false, error = null)
+        state = state.copy(overlay = Overlay.Seedbonus, error = null)
         loadSeedbonus()
     }
 
@@ -1725,7 +1758,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // ---------------------------------------------------------------- hit & run
 
     fun openHnr() {
-        state = state.copy(overlay = Overlay.Hnr, showProfile = false, error = null)
+        state = state.copy(overlay = Overlay.Hnr, error = null)
         loadHnr()
     }
 
@@ -1749,7 +1782,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openReference(kind: Tbd.ReferenceKind) {
         state = state.copy(
             overlay = Overlay.Reference(kind),
-            showProfile = false,
             referenceQuery = "",
             referenceDoc = readCachedReference(kind),
             referenceLoading = false,
@@ -1936,7 +1968,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }.getOrNull()
 
     fun openUserClasses() {
-        state = state.copy(overlay = Overlay.UserClasses, showProfile = false, error = null)
+        state = state.copy(overlay = Overlay.UserClasses, error = null)
         loadUserClasses()
     }
 
@@ -1956,7 +1988,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openTeams() {
-        state = state.copy(overlay = Overlay.Teams, showProfile = false, error = null)
+        state = state.copy(overlay = Overlay.Teams, error = null)
         loadTeams()
     }
 
@@ -2106,6 +2138,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     forumId = "",
                     forumTopicId = "",
                     showProfile = false,
+                    viewingUserId = "",
+                    viewedProfile = null,
+                    viewedProfileLoading = false,
+                    viewedFromProfile = false,
                     overlay = null,
                     comments = emptyList(),
                     commentsLoading = false,

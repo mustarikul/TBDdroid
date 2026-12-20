@@ -202,7 +202,12 @@ private fun routeKey(route: Route): String = when (route) {
 
 private fun routeRank(route: Route): Int = when (route) {
     is Route.Tab -> route.index
-    else -> TABS.size
+    Route.Profile -> TABS.size + 4
+    is Route.Over -> TABS.size + when (route.overlay) {
+        is Overlay.ReferenceArticle, is Overlay.RequestDetail -> 2
+        else -> 1
+    }
+    else -> TABS.size + 3
 }
 
 /**
@@ -218,34 +223,38 @@ private fun peekRouteFor(route: Route, state: UiState): Route? = when (route) {
         state.mediaDetailId.isNotBlank() ->
             Route.Media(state.mediaDetail, state.mediaDetailId, state.mediaDetailKind)
         state.overlay != null -> Route.Over(state.overlay)
+        state.showProfile -> Route.Profile
         else -> Route.Tab(state.tab)
     }
     is Route.Topic -> when {
         state.forumId.isNotBlank() -> Route.Board(state.forumBoard, state.forumId)
         state.overlay != null -> Route.Over(state.overlay)
+        state.showProfile -> Route.Profile
         else -> Route.Tab(state.tab)
     }
     is Route.Media -> when {
         state.watchlistsOpen -> Route.Watchlists
         state.filmographyOpen -> Route.Filmography
         state.overlay != null -> Route.Over(state.overlay)
+        state.showProfile -> Route.Profile
         else -> Route.Tab(state.tab)
     }
     is Route.Over -> when (val overlay = route.overlay) {
         is Overlay.ReferenceArticle -> Route.Over(Overlay.Reference(overlay.kind))
         is Overlay.RequestDetail -> Route.Over(Overlay.Requests)
-        else -> Route.Tab(state.tab)
+        else -> if (state.showProfile) Route.Profile else Route.Tab(state.tab)
     }
     Route.Filmography ->
         if (state.mediaDetailId.isNotBlank()) {
             Route.Media(state.mediaDetail, state.mediaDetailId, state.mediaDetailKind)
-        } else Route.Tab(state.tab)
+        } else if (state.showProfile) Route.Profile else Route.Tab(state.tab)
     Route.Profile -> when {
+        state.viewingUserId.isBlank() -> Route.Tab(state.tab)
         state.torrentDetailId.isNotBlank() ->
             Route.Torrent(state.torrentDetail, state.torrentDetailId)
         state.forumTopicId.isNotBlank() -> Route.Topic(state.forumTopic, state.forumTopicId)
         state.forumId.isNotBlank() -> Route.Board(state.forumBoard, state.forumId)
-        state.mediaDetailId.isNotBlank() ->
+        state.mediaDetailId.isNotBlank() && !state.filmographyActive ->
             Route.Media(state.mediaDetail, state.mediaDetailId, state.mediaDetailKind)
         state.filmographyOpen -> Route.Filmography
         state.watchlistsOpen -> Route.Watchlists
@@ -253,7 +262,8 @@ private fun peekRouteFor(route: Route, state: UiState): Route? = when (route) {
         state.overlay != null -> Route.Over(state.overlay)
         else -> Route.Tab(state.tab)
     }
-    is Route.Board, Route.Watchlists, Route.Featured -> Route.Tab(state.tab)
+    is Route.Board, Route.Watchlists, Route.Featured ->
+        if (state.showProfile) Route.Profile else Route.Tab(state.tab)
     is Route.Tab -> null
 }
 
@@ -282,7 +292,8 @@ private fun AppRoot(vm: MainViewModel) {
         else -> {
             val overlay = state.overlay
             val route: Route = when {
-                state.showProfile -> Route.Profile
+                // A member profile is a detail route pushed over the torrent/search it came from.
+                state.viewingUserId.isNotBlank() -> Route.Profile
                 state.torrentDetailId.isNotBlank() ->
                     Route.Torrent(state.torrentDetail, state.torrentDetailId)
                 state.forumTopicId.isNotBlank() ->
@@ -295,6 +306,7 @@ private fun AppRoot(vm: MainViewModel) {
                 state.watchlistsOpen -> Route.Watchlists
                 state.featuredOpen -> Route.Featured
                 overlay != null -> Route.Over(overlay)
+                state.showProfile -> Route.Profile
                 else -> Route.Tab(state.tab)
             }
 
@@ -355,7 +367,7 @@ private fun AppRoot(vm: MainViewModel) {
                             .fillMaxSize()
                             .graphicsLayer {
                                 val progress = backProgress.value.coerceIn(0f, 1f)
-                                val scale = 0.94f + progress * 0.06f
+                                val scale = 0.90f + progress * 0.10f
                                 scaleX = scale
                                 scaleY = scale
                             },
@@ -365,7 +377,7 @@ private fun AppRoot(vm: MainViewModel) {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    alpha = 0.06f + backProgress.value.coerceIn(0f, 1f) * 0.26f
+                                    alpha = 0.04f + backProgress.value.coerceIn(0f, 1f) * 0.14f
                                 }
                                 .background(MaterialTheme.colorScheme.scrim),
                         )
@@ -379,7 +391,7 @@ private fun AppRoot(vm: MainViewModel) {
                             val scale = 1f - progress * 0.1f
                             scaleX = scale
                             scaleY = scale
-                            translationX = progress * 20.dp.toPx()
+                            translationX = progress * 28.dp.toPx()
                             shape = RoundedCornerShape((progress * 32f).dp)
                             clip = true
                         },

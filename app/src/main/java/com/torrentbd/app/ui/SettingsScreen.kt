@@ -2,6 +2,8 @@ package com.torrentbd.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +44,7 @@ import com.torrentbd.app.UiState
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(state: UiState, vm: MainViewModel) {
     Column(
@@ -51,7 +54,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Card(Modifier.staggeredAppear(0)) {
+        Card(Modifier.fillMaxWidth().staggeredAppear(0)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Appearance", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
@@ -61,7 +64,10 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     ThemeMode.entries.forEach { mode ->
                         FilterChip(
                             selected = state.themeMode == mode,
@@ -83,7 +89,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card(Modifier.staggeredAppear(1)) {
+        Card(Modifier.fillMaxWidth().staggeredAppear(1)) {
             Column(Modifier.padding(16.dp)) {
                 var fontScale by remember(state.fontScale) { mutableFloatStateOf(state.fontScale) }
                 // Apply after a short pause in dragging so the whole app is not
@@ -131,7 +137,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card(Modifier.staggeredAppear(2)) {
+        Card(Modifier.fillMaxWidth().staggeredAppear(2)) {
             Column(Modifier.padding(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -166,7 +172,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card(Modifier.staggeredAppear(3)) {
+        Card(Modifier.fillMaxWidth().staggeredAppear(3)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Updates", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(4.dp))
@@ -189,7 +195,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card(Modifier.staggeredAppear(4)) {
+        Card(Modifier.fillMaxWidth().staggeredAppear(4)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Session", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
@@ -211,7 +217,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card(Modifier.staggeredAppear(3)) {
+        Card(Modifier.fillMaxWidth().staggeredAppear(3)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Keep your torrents private", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
@@ -226,7 +232,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card(Modifier.staggeredAppear(4)) {
+        Card(Modifier.fillMaxWidth().staggeredAppear(4)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Site", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
@@ -241,7 +247,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Card(Modifier.staggeredAppear(5)) {
+        Card(Modifier.fillMaxWidth().staggeredAppear(5)) {
             Column(Modifier.padding(16.dp)) {
                 Text("About", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))
