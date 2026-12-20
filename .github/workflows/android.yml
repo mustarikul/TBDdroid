@@ -20,14 +20,18 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Configure the existing app update key
+      - name: Configure the app update key (optional)
         env:
           TBBDROID_SIGNING_KEYSTORE_BASE64: ${{ secrets.TBBDROID_SIGNING_KEYSTORE_BASE64 }}
         run: |
-          test -n "$TBBDROID_SIGNING_KEYSTORE_BASE64" || { echo 'Missing repository secret TBBDROID_SIGNING_KEYSTORE_BASE64'; exit 1; }
-          key="$RUNNER_TEMP/tbddroid-update-key.keystore"
-          printf '%s' "$TBBDROID_SIGNING_KEYSTORE_BASE64" | base64 --decode > "$key"
-          echo "TBBDROID_SIGNING_KEYSTORE=$key" >> "$GITHUB_ENV"
+          if [ -n "$TBBDROID_SIGNING_KEYSTORE_BASE64" ]; then
+            key="$RUNNER_TEMP/tbddroid-update-key.keystore"
+            printf '%s' "$TBBDROID_SIGNING_KEYSTORE_BASE64" | base64 --decode > "$key"
+            echo "TBBDROID_SIGNING_KEYSTORE=$key" >> "$GITHUB_ENV"
+            echo "Signing with the repository update key."
+          else
+            echo "::warning::TBBDROID_SIGNING_KEYSTORE_BASE64 is not configured; building with the per-run debug key. Uninstall the previous app before installing this build."
+          fi
       - run: gradle assembleDebug --no-daemon --stacktrace
       - name: Prepare versioned APK
         id: apk
