@@ -94,6 +94,8 @@ import com.torrentbd.app.ui.TorrentDetailScreen
 import com.torrentbd.app.ui.bouncyClickable
 import com.torrentbd.app.ui.rememberReducedMotion
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -253,8 +255,11 @@ private fun AppRoot(vm: MainViewModel) {
                         backProgress.snapTo(0f)
                         goBack?.invoke()
                     } catch (cancelled: CancellationException) {
-                        // Released early: the screen springs back into place.
-                        backProgress.animateTo(0f, stopSpring)
+                        // Released early (or interrupted by a new gesture): the screen must still
+                        // spring back, so finish the animation outside the cancelled context.
+                        withContext(NonCancellable) {
+                            backProgress.animateTo(0f, stopSpring)
+                        }
                         throw cancelled
                     }
                 }

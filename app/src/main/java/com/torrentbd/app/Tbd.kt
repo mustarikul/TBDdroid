@@ -899,7 +899,7 @@ object TbdParser {
             "open_in_new", "check", "close",
         )
         return doc.select("table.torrent-info tr").mapNotNull { row ->
-            val cells = row.children().filter { it.tagName() == "td" }
+            val cells = row.children().toList().filter { it.tagName() == "td" }
             if (cells.size < 2) return@mapNotNull null
             val key = cleanText(cells[0].text()).trimEnd(':').trim()
             if (key.isEmpty()) return@mapNotNull null
