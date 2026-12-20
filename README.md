@@ -1,11 +1,13 @@
 # TBDdroid
 
-An unofficial, personal Android client for browsing TorrentBD: the Exclusives showcase, a
+An unofficial, personal Android client for TorrentBD: the Exclusives showcase, a
 Browse hub with the home-page Torrents feed plus Movies & TV discovery, read-only watchlists,
-the featured-torrents archive, scoped search, rich torrent details, your live Activity, the
-forums, and downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
+the featured-torrents archive, scoped search, rich torrent details with read-only comments,
+the forums, a personal shelf and notifications, community requests, Seedbonus and H&R
+overviews, a reference hub (Rules, FAQ, user classes, teams), a daily update check, and
+downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.10.0 “Browse” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.11.0 “Personal” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
 
 ## Features
 
@@ -79,8 +81,40 @@ Version 0.10.0 “Browse” · application ID `com.torrentbd.app` · minSdk 26 �
   posts and quotes are preserved
 - Profile screen with account details and **live Activity** counters plus the torrents behind
   them (`activities.php`)
-- **Settings** tab with light/dark/system appearance and an app-wide text-size slider,
-  alongside session, privacy and version information
+- **You** section on the profile screen (0.11.0 “Personal”, all read-only):
+  - **Bookmarks** (`bookmarks.php`): bookmarked torrents with the direct `.torrent` button, plus
+    bookmarked forum topics that open the existing topic screen
+  - **Download history** (`download-history.php`, search + paging): torrent, uploader, size,
+    completed date, seed time, active indicator and “Re-download .torrent”
+  - **Recently viewed**: last 24 torrents / forum topics opened on this device, stored locally
+  - **Activity** (`activities.php` + `istrackerup.php`): all-time stat cards (Total Upload,
+    Total Download, Avg Ratio, Total Seedtime, Avg Seedtime, Avg Upload), tracker status badge
+    (online / not active as peer) and the Currently Seeding / Currently Leeching lists
+  - **Notifications centre** (`notifications.php`, `?search=`): title, time, kind and link
+    (topics open in-app; other links open in the browser), search, “Mark all read” through the
+    site's `ajscripts.php` task, and an unread count badge on the profile bubble
+  - **Requests** (`requests.php`): sort chips Reward / Votes / Added / Fulfilled, name search,
+    category filter, “My Requests” (`user_id=<own id>`), paging, and a read-only detail screen
+    (`?module=show&id=…`); voting/filling is planned for 0.12.0
+  - **Reseed requests** (`reseed-requests.php`, paging): torrent (opens the torrent page),
+    requester, valid till and reward
+  - **Seedbonus** (`seedbonus.php`, `seedbonus-history.php`, `seedbonus-breakdown.php`):
+    current balance, “How it works”, read-only shop cards, trades history and per-torrent
+    seeding rates / empty state; redemption is planned for 0.12.0
+  - **Hit & run** (`hnr.php`): Seed To Go intro and H&R torrents with seed-time / data columns,
+    each opening the torrent page; zapping is planned for 0.12.0
+  - **Reference hub**: Rules (`rules.php`) and searchable FAQ (`faq.php`) cached locally for
+    offline reading with detail pages, user classes (`user-classes.php`) with the user's own
+    rank highlighted and a shortcut to the Seedbonus shop, and teams (`teams.php`)
+- **Torrent comments (read only)** on the torrent page (`comments.php?type=torrent&id=…&page=N`):
+  author, rank, time and body, “Load more comments” paging and “Open in browser”; posting
+  comments is planned for 0.12.0
+- **Update checker**: on launch (throttled once a day) compares the latest GitHub release of
+  `mustarikul/TBDdroid` with the installed version and shows a dismissible notice with release
+  notes and “Open release page”; Settings also has a manual “Check for updates” button
+- **Settings** tab with light/dark/system appearance, an app-wide text-size slider, a
+  **Data saver** toggle (skips posters/avatars in lists), **Clear local data** (recently
+  viewed + cached reference pages), update check, and session, privacy and version information
 - The header logo is centred against the screen, not the remaining row, so back and profile
   actions never move it; the header surface draws behind the transparent status bar
 - Downloads are saved to the phone's **public Downloads folder** (MediaStore on Android 10+,
@@ -128,6 +162,20 @@ agent is `WebSettings.getDefaultUserAgent()`, matching the WebView — required 
 | Forums index | `GET /forums.php` |
 | Forum section | `GET /forums.php?action=viewforum&forumid=ID` |
 | Forum topic | `GET /forums.php?action=viewtopic&topicid=ID` |
+| Bookmarks | `GET /bookmarks.php` |
+| Download history | `GET /download-history.php` (`torrent=`, `page=`) |
+| Notifications | `GET /notifications.php` (`search=`) |
+| Notification AJAX | `POST /ajscripts.php` (`task=getPendingNotifications`, `markNotificationsAsRead`, `snoozeNotification`) |
+| Torrent comments | `GET /comments.php?type=torrent&id=TORRENT_ID&page=N` |
+| Requests | `GET /requests.php` (`sort=bounty\|votes\|added\|filled`, `reqname=`, `reqcat=`, `user_id=`, `page=`) |
+| Request detail | `GET /requests.php?module=show&id=ID` |
+| Reseed requests | `GET /reseed-requests.php` (`page=`) |
+| Seedbonus | `GET /seedbonus.php`, `GET /seedbonus-history.php`, `GET /seedbonus-breakdown.php` |
+| Hit & run | `GET /hnr.php` |
+| Tracker status | `GET /istrackerup.php?user_id=ID` |
+| Rules / FAQ | `GET /rules.php`, `GET /faq.php` (plus linked detail pages) |
+| User classes / teams | `GET /user-classes.php`, `GET /teams.php` |
+| Update check | `GET https://api.github.com/repos/mustarikul/TBDdroid/releases/latest` |
 
 **Home Torrents** — `POST /ajgettorrents.php`, form-encoded, `X-Requested-With: XMLHttpRequest`:
 
@@ -207,6 +255,11 @@ link, `.tbdrank`, `#repu-counter` and badge icons, and `.imdb-data` rows
 Runtime, Director, Writer, Stars, Plot. The description fragment carries MediaInfo as
 `div.bbcc-mictr > h6.sh6 + div.dvv` and screenshots as `img.img-responsive` inside a
 `<center>` gallery after a decorative "screenshots" heading.
+
+**0.11.0 parsers caveat:** the pages added in 0.11.0 could not be inspected live while
+building this release because TorrentBD's Cloudflare check blocked scripted access. Their
+parsers use the site's known table/card conventions with tolerant fallbacks and show an empty
+state when a page does not match; please report any page that renders blank.
 
 **Important:** every downloaded `.torrent` contains your personal passkey in its announce URL
 (`d8:announce71:https://tracker.torrentbd.net/…`). Anyone who gets the file gets your account.
