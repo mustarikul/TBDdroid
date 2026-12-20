@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PushPin
@@ -429,23 +430,34 @@ private fun ForumPostCard(post: ForumPost, modifier: Modifier = Modifier) {
             Spacer(Modifier.height(8.dp))
             SelectionContainer {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (post.quote.isNotBlank()) {
+                    if (post.quote.isNotBlank() || post.quoteAuthor.isNotBlank()) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             shape = MaterialTheme.shapes.medium,
                         ) {
                             Row(Modifier.fillMaxWidth().padding(10.dp)) {
-                                HorizontalDivider(
-                                    modifier = Modifier.width(3.dp).height(44.dp),
-                                    thickness = 3.dp,
+                                Surface(
                                     color = MaterialTheme.colorScheme.primary,
-                                )
+                                    shape = RoundedCornerShape(3.dp),
+                                    modifier = Modifier.width(3.dp).height(44.dp),
+                                ) {}
                                 Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = post.quote,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    if (post.quoteAuthor.isNotBlank()) {
+                                        Text(
+                                            text = post.quoteAuthor,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    Text(
+                                        text = post.quote.ifBlank { "(quoted post)" },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                             }
                         }
                     }

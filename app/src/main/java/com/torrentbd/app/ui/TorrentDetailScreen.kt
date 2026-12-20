@@ -40,7 +40,7 @@ import com.torrentbd.app.MainViewModel
 import com.torrentbd.app.TorrentDetail
 import com.torrentbd.app.UiState
 
-/** The torrent's own page: ratings, grouped facts, description, screenshots, files. */
+/** The torrent's own page: ratings, plot, grouped facts, MediaInfo, description, screenshots, files. */
 @Composable
 fun TorrentDetailScreen(detail: TorrentDetail?, state: UiState, vm: MainViewModel) {
     when {
@@ -128,6 +128,64 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
             }
         }
 
+        if (detail.ratings.isNotEmpty()) {
+            item(key = "ratings") {
+                DetailCard(title = "Ratings", slot = nextSlot()) {
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        items(detail.ratings) { (label, value) ->
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = value,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (detail.plot.isNotBlank()) {
+            item(key = "plot") {
+                DetailCard(title = "Story", slot = nextSlot()) {
+                    Text(
+                        text = detail.plot,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+
+        if (detail.facts.isNotEmpty()) {
+            item(key = "facts") {
+                DetailCard(title = "About", slot = nextSlot()) {
+                    detail.facts.forEach { (label, value) ->
+                        DetailRow(label = label, value = value)
+                    }
+                }
+            }
+        }
+
         if (detail.description.isNotBlank()) {
             item(key = "description") {
                 DetailCard(title = "Description", slot = nextSlot()) {
@@ -149,9 +207,18 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
             }
         }
 
+        items(detail.mediaInfo.size, key = { "media-$it" }) { index ->
+            val section = detail.mediaInfo[index]
+            DetailCard(title = section.title, slot = nextSlot()) {
+                section.rows.forEach { (label, value) ->
+                    DetailRow(label = label, value = value)
+                }
+            }
+        }
+
         if (detail.screenshots.isNotEmpty()) {
             item(key = "screenshots") {
-                DetailCard(title = "Screenshots", slot = nextSlot()) {
+                DetailCard(title = "Screenshots (${detail.screenshots.size})", slot = nextSlot()) {
                     LazyRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -161,7 +228,7 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
                             PosterImage(
                                 url = url,
                                 modifier = Modifier
-                                    .width(190.dp)
+                                    .width(200.dp)
                                     .aspectRatio(16f / 9f)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable { runCatching { uri.openUri(url) } },
@@ -275,6 +342,7 @@ private fun DetailRow(label: String, value: String) {
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.width(6.dp))
         Text(
             text = value,
             modifier = Modifier.weight(1f),
