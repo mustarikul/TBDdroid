@@ -30,6 +30,22 @@ object Tbd {
     const val WATCHLISTS_PAGE = "$BASE/watchlists.php"
     const val FEATURED_PAGE = "$BASE/featured-torrents.php"
     const val FAQ_PAGE = "$BASE/faq.php"
+    const val BOOKMARKS_PAGE = "$BASE/bookmarks.php"
+    const val DOWNLOAD_HISTORY_PAGE = "$BASE/download-history.php"
+    const val NOTIFICATIONS_PAGE = "$BASE/notifications.php"
+    const val COMMENTS_PAGE = "$BASE/comments.php"
+    const val REQUESTS_PAGE = "$BASE/requests.php"
+    const val RESEED_PAGE = "$BASE/reseed-requests.php"
+    const val SEEDBONUS_PAGE = "$BASE/seedbonus.php"
+    const val SEEDBONUS_HISTORY_PAGE = "$BASE/seedbonus-history.php"
+    const val SEEDBONUS_BREAKDOWN_PAGE = "$BASE/seedbonus-breakdown.php"
+    const val HNR_PAGE = "$BASE/hnr.php"
+    const val RULES_PAGE = "$BASE/rules.php"
+    const val USER_CLASSES_PAGE = "$BASE/user-classes.php"
+    const val TEAMS_PAGE = "$BASE/teams.php"
+    const val TRACKER_PAGE = "$BASE/istrackerup.php"
+    const val AJAX_SCRIPTS = "/ajscripts.php"
+    const val GITHUB_LATEST = "https://api.github.com/repos/mustarikul/TBDdroid/releases/latest"
 
     /** Required by ajsearch.php; without it the endpoint answers 200 with an empty body. */
     const val SPECIAL_FILTER = "all_torrent"
@@ -152,6 +168,20 @@ object Tbd {
         FILTER("filter", "Filter"),
     }
 
+    /** Requests page sort switch (`?sort=`). */
+    enum class RequestSort(val value: String, val label: String) {
+        REWARD("bounty", "Reward"),
+        VOTES("votes", "Votes"),
+        ADDED("added", "Added"),
+        FULFILLED("filled", "Fulfilled"),
+    }
+
+    /** The two offline-cacheable reference pages. */
+    enum class ReferenceKind(val path: String, val label: String) {
+        RULES("rules.php", "Rules"),
+        FAQ("faq.php", "FAQ"),
+    }
+
     /** Optional filters for movies.php?module=filter and tv.php?module=filter. */
     data class MediaFilter(
         val query: String = "",
@@ -216,6 +246,63 @@ object Tbd {
 
     fun featuredUrl(previous: Boolean): String =
         FEATURED_PAGE + if (previous) "?previous=1" else ""
+
+    fun downloadHistoryUrl(query: String, page: Int): String {
+        val params = mutableListOf<Pair<String, String>>()
+        if (query.isNotBlank()) params += "torrent" to query.trim()
+        if (page > 1) params += "page" to page.toString()
+        return queryUrl(DOWNLOAD_HISTORY_PAGE, params)
+    }
+
+    fun notificationsUrl(query: String = ""): String {
+        val params = if (query.isBlank()) emptyList() else listOf("search" to query.trim())
+        return queryUrl(NOTIFICATIONS_PAGE, params)
+    }
+
+    fun commentsUrl(torrentId: String, page: Int): String =
+        "$COMMENTS_PAGE?type=torrent&id=$torrentId" + if (page > 1) "&page=$page" else ""
+
+    fun requestsUrl(
+        sort: RequestSort = RequestSort.REWARD,
+        query: String = "",
+        category: String = "",
+        mineUserId: String = "",
+        page: Int = 1,
+    ): String {
+        val params = mutableListOf<Pair<String, String>>()
+        params += "sort" to sort.value
+        if (query.isNotBlank()) params += "reqname" to query.trim()
+        if (category.isNotBlank()) params += "reqcat" to category.trim()
+        if (mineUserId.isNotBlank()) params += "user_id" to mineUserId.trim()
+        if (page > 1) params += "page" to page.toString()
+        return queryUrl(REQUESTS_PAGE, params)
+    }
+
+    fun requestDetailUrl(id: String): String = "$REQUESTS_PAGE?module=show&id=$id"
+
+    fun reseedUrl(page: Int): String =
+        RESEED_PAGE + if (page > 1) "?page=$page" else ""
+
+    fun seedbonusHistoryUrl(page: Int): String =
+        SEEDBONUS_HISTORY_PAGE + if (page > 1) "?page=$page" else ""
+
+    fun seedbonusBreakdownUrl(): String = SEEDBONUS_BREAKDOWN_PAGE
+
+    fun hnrUrl(): String = HNR_PAGE
+
+    fun referenceUrl(kind: ReferenceKind): String =
+        if (kind == ReferenceKind.RULES) RULES_PAGE else FAQ_PAGE
+
+    fun trackerUrl(userId: String): String =
+        TRACKER_PAGE + if (userId.isBlank()) "" else "?user_id=$userId"
+
+    private fun queryUrl(base: String, params: List<Pair<String, String>>): String {
+        if (params.isEmpty()) return base
+        val query = params.joinToString("&") { (key, value) ->
+            java.net.URLEncoder.encode(key, "UTF-8") + "=" + java.net.URLEncoder.encode(value, "UTF-8")
+        }
+        return "$base?$query"
+    }
 
     fun userProfileUrl(id: String): String =
         if (id.isBlank()) ACCOUNT_PAGE else "$ACCOUNT_PAGE?id=$id"
@@ -573,6 +660,191 @@ data class ActivityInfo(
     val leeching: Int,
     val seedingItems: List<ActivityTorrent> = emptyList(),
     val leechingItems: List<ActivityTorrent> = emptyList(),
+    val stats: List<Pair<String, String>> = emptyList(),
+)
+
+// ---------------------------------------------------------------- personal / community
+
+data class BookmarkTopic(
+    val id: String,
+    val title: String,
+    val meta: String = "",
+)
+
+data class BookmarksPage(
+    val torrents: List<Torrent> = emptyList(),
+    val topics: List<BookmarkTopic> = emptyList(),
+)
+
+data class DownloadHistoryItem(
+    val id: String,
+    val title: String,
+    val uploader: String = "",
+    val size: String = "",
+    val completedOn: String = "",
+    val seedTime: String = "",
+    val active: Boolean = false,
+)
+
+data class DownloadHistoryPage(
+    val items: List<DownloadHistoryItem> = emptyList(),
+    val page: Int = 1,
+    val hasNext: Boolean = false,
+)
+
+enum class RecentKind { TORRENT, TOPIC, MEDIA }
+
+/** One locally remembered recently opened torrent, forum topic or title page. */
+data class RecentItem(
+    val kind: RecentKind,
+    val id: String,
+    val title: String,
+    val subtitle: String = "",
+    val mediaKind: Tbd.MediaKind = Tbd.MediaKind.MOVIE,
+    val url: String = "",
+)
+
+data class NotificationItem(
+    val id: String,
+    val title: String,
+    val time: String = "",
+    val url: String = "",
+    val unread: Boolean = false,
+    val kind: String = "",
+)
+
+data class CommentItem(
+    val id: String,
+    val author: String,
+    val userId: String = "",
+    val rank: String = "",
+    val time: String = "",
+    val body: String = "",
+)
+
+data class CommentPage(
+    val items: List<CommentItem> = emptyList(),
+    val page: Int = 1,
+    val hasNext: Boolean = false,
+    val total: Int? = null,
+)
+
+data class RequestItem(
+    val id: String,
+    val title: String,
+    val bounty: String = "",
+    val seedbonus: String = "",
+    val votes: String = "",
+    val addedBy: String = "",
+    val expiry: String = "",
+    val category: String = "",
+)
+
+data class RequestsPage(
+    val items: List<RequestItem> = emptyList(),
+    val page: Int = 1,
+    val hasNext: Boolean = false,
+    val categories: List<Pair<String, String>> = emptyList(),
+)
+
+data class RequestDetail(
+    val id: String,
+    val title: String,
+    val rows: List<Pair<String, String>> = emptyList(),
+    val description: String = "",
+    val url: String = "",
+)
+
+data class ReseedRequest(
+    val torrentId: String,
+    val title: String,
+    val requester: String = "",
+    val validTill: String = "",
+    val reward: String = "",
+)
+
+data class ReseedPage(
+    val items: List<ReseedRequest> = emptyList(),
+    val page: Int = 1,
+    val hasNext: Boolean = false,
+)
+
+data class SeedbonusShopItem(
+    val name: String,
+    val cost: String = "",
+    val description: String = "",
+)
+
+data class SeedbonusPage(
+    val balance: String = "",
+    val howItWorks: List<String> = emptyList(),
+    val shop: List<SeedbonusShopItem> = emptyList(),
+)
+
+data class BonusHistoryItem(
+    val date: String = "",
+    val type: String = "",
+    val points: String = "",
+    val redeemValue: String = "",
+    val effect: String = "",
+)
+
+data class SeedRate(
+    val torrentId: String,
+    val title: String,
+    val rate: String = "",
+    val seedtime: String = "",
+    val size: String = "",
+)
+
+data class HnrItem(
+    val torrentId: String,
+    val title: String,
+    val seedtime: String = "",
+    val seedToGo: String = "",
+    val data: String = "",
+)
+
+data class HnrPage(
+    val intro: String = "",
+    val items: List<HnrItem> = emptyList(),
+)
+
+data class ReferenceSection(
+    val id: String,
+    val title: String,
+    val body: String = "",
+    val url: String = "",
+)
+
+data class ReferenceDoc(
+    val title: String,
+    val sections: List<ReferenceSection> = emptyList(),
+)
+
+data class UserClassInfo(
+    val name: String,
+    val requirements: String = "",
+    val perks: String = "",
+)
+
+data class TeamInfo(
+    val name: String,
+    val owner: String = "",
+    val members: String = "",
+    val description: String = "",
+)
+
+data class TrackerStatus(
+    val online: Boolean?,
+    val label: String,
+)
+
+data class UpdateInfo(
+    val tag: String,
+    val version: String,
+    val url: String,
+    val notes: String = "",
 )
 
 // ---------------------------------------------------------------- forums
@@ -648,6 +920,7 @@ data class UserProfile(
     val rows: List<Pair<String, String>>,
     val extra: List<Pair<String, String>>,
     val activity: ActivityInfo? = null,
+    val userId: String = "",
 )
 
 // ---------------------------------------------------------------- parsing
@@ -1897,12 +2170,23 @@ object TbdParser {
             if (label.isEmpty() || value.isEmpty() || value == "-") null else label to value
         }.distinctBy { it.first }
 
+        val userId = sequenceOf(
+            doc.selectFirst("input[name=uid], input[name=user_id], input[name=userId]")?.attr("value"),
+            doc.selectFirst("[data-user-id]")?.attr("data-user-id"),
+            doc.selectFirst("a[href*='account-details.php?id=']")?.attr("href")
+                ?.let { Regex("id=(\\d+)").find(it)?.groupValues?.get(1) },
+            Regex("account-details\\.php\\?id=(\\d+)").find(html)?.groupValues?.get(1),
+            Regex("(?:user_id|userId|uid)[\\\"']?\\s*[:=]\\s*[\\\"']?(\\d{1,10})")
+                .find(html)?.groupValues?.get(1),
+        ).map { it?.trim().orEmpty() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+
         return UserProfile(
             username = username,
             rank = rank,
             avatarUrl = avatar,
             rows = rows,
             extra = extra,
+            userId = userId,
         )
     }
 
@@ -1952,6 +2236,7 @@ object TbdParser {
                 ?: leechingItems.size,
             seedingItems = seedingItems,
             leechingItems = leechingItems,
+            stats = parseActivityStats(doc),
         )
     }
 
@@ -2120,6 +2405,1275 @@ object TbdParser {
             hasNext = pages.any { it > page },
         )
     }
+
+    // ---- personal shelf ----
+
+    /** bookmarks.php: bookmarked torrent rows plus bookmarked forum topics (#forums). */
+    fun parseBookmarks(html: String): BookmarksPage {
+        val doc = Jsoup.parse(html)
+
+        val torrents = LinkedHashMap<String, Torrent>()
+        doc.select("tr").toList().forEach { row ->
+            if (row.selectFirst("a[href*='torrents-details.php'], a[href*='download.php']") == null) {
+                return@forEach
+            }
+            val parsed = parseHomeTorrentRow(row) ?: run {
+                val link = row.selectFirst("a[href*='torrents-details.php']") ?: return@forEach
+                val id = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                    ?: return@forEach
+                val title = clean(link.text()).ifEmpty { return@forEach }
+                val cells = row.children().toList().filter { it.tagName() == "td" }
+                Torrent(
+                    id = id,
+                    title = title,
+                    category = row.selectFirst("img[title]")?.attr("title").orEmpty(),
+                    size = SIZE.find(row.text())?.value.orEmpty(),
+                    seeders = digits(row.selectFirst("[title*='Seed'], div[title='Seeders online']")?.text()),
+                    leechers = digits(row.selectFirst("[title*='Leech']")?.text()),
+                    completed = digits(row.selectFirst("[title*='complet']")?.text()),
+                    uploader = clean(row.selectFirst("a[href*='account-details.php']")?.text()),
+                    added = clean(cells.lastOrNull()?.text()).takeIf {
+                        it.contains("ago") || it.contains(":") || it.contains("-")
+                    }.orEmpty(),
+                    freeleech = row.select("img").any {
+                        it.attr("title").contains("Free", true) || it.attr("alt").contains("FL", true)
+                    },
+                )
+            }
+            if (parsed.id.isNotEmpty()) torrents.putIfAbsent(parsed.id, parsed)
+        }
+        // Some bookmark layouts use cards/rows rather than a table.
+        if (torrents.isEmpty()) {
+            doc.select("a[href*='torrents-details.php']").toList().forEach { link ->
+                val id = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                    ?: return@forEach
+                val title = clean(link.text())
+                if (title.isEmpty()) return@forEach
+                val box = link.closest(".bookmark-item, .torrent-item, .card, .clrr, li") ?: link.parent() ?: return@forEach
+                torrents.putIfAbsent(
+                    id,
+                    Torrent(
+                        id = id,
+                        title = title,
+                        category = box.selectFirst("img[title]")?.attr("title").orEmpty(),
+                        size = SIZE.find(box.text())?.value.orEmpty(),
+                        seeders = 0,
+                        leechers = 0,
+                        completed = 0,
+                        uploader = clean(box.selectFirst("a[href*='account-details.php']")?.text()),
+                        added = "",
+                        freeleech = box.select("img").any { it.attr("title").contains("Free", true) },
+                    ),
+                )
+            }
+        }
+
+        val topics = LinkedHashMap<String, BookmarkTopic>()
+        doc.select("tr").toList().forEach { row ->
+            val link = row.selectFirst("a[href*='action=viewtopic']") ?: return@forEach
+            val id = Regex("topicid=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                ?: return@forEach
+            val title = clean(link.text())
+            if (title.isEmpty()) return@forEach
+            val cells = row.children().toList().filter { it.tagName() == "td" }
+                .map { clean(it.text()) }
+                .filter { it.isNotEmpty() && it != title }
+            topics.putIfAbsent(
+                id,
+                BookmarkTopic(id = id, title = title, meta = cells.joinToString("  ·  ")),
+            )
+        }
+        if (topics.isEmpty()) {
+            doc.select("a[href*='action=viewtopic']").toList().forEach { link ->
+                val id = Regex("topicid=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                    ?: return@forEach
+                val title = clean(link.text())
+                if (title.isEmpty()) return@forEach
+                val box = link.closest("tr, li, .bookmark-item, .topic-item, .card, .media") ?: link.parent()
+                val meta = clean(box?.text().orEmpty()).removePrefix(title).trim()
+                topics.putIfAbsent(id, BookmarkTopic(id = id, title = title, meta = meta.take(160)))
+            }
+        }
+
+        return BookmarksPage(torrents = torrents.values.toList(), topics = topics.values.toList())
+    }
+
+    /** download-history.php rows: torrent + uploader, size, completed on, seed time, active. */
+    fun parseDownloadHistory(html: String, page: Int): DownloadHistoryPage {
+        val doc = Jsoup.parse(html)
+        val items = LinkedHashMap<String, DownloadHistoryItem>()
+        doc.select("tr").toList().forEach { row ->
+            val link = row.selectFirst("a[href*='torrents-details.php']")
+                ?: row.selectFirst("a[href*='download.php']")
+                ?: return@forEach
+            val id = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                ?: return@forEach
+            val title = clean(link.text()).ifEmpty {
+                row.selectFirst("a.torrent-name, .torrent-name")?.text()?.trim().orEmpty()
+            }
+            if (title.isEmpty()) return@forEach
+            val table = link.closest("table")
+            val headers = tableHeaders(table)
+            val cells = row.children().toList().filter { it.tagName() == "td" }
+            val texts = cells.map { clean(it.text()) }
+
+            fun cell(header: String, fallback: Int): String {
+                val idx = headers.indexOfFirst { it.contains(header, true) }
+                return texts.getOrNull(if (idx >= 0) idx else fallback).orEmpty()
+            }
+
+            val uploader = clean(row.selectFirst("a[href*='account-details.php']")?.text())
+                .ifEmpty { cell("upload", 0).takeIf { it != title }?.let { if (texts.size > 1) "" else it }.orEmpty() }
+            val size = SIZE.find(cell("size", 1))?.value
+                ?: SIZE.find(row.text())?.value.orEmpty()
+            val completedOn = cell("completed", 2).ifEmpty { cell("date", 2) }
+            val seedTime = cell("seed", 3).ifEmpty {
+                cells.getOrNull(3)?.text()?.let { clean(it) }.orEmpty()
+            }
+            val activeCell = cells.getOrNull(headers.indexOfFirst { it.contains("active", true) }.takeIf { it >= 0 } ?: 4)
+            val active = activeCell?.let { cellEl ->
+                val txt = clean(cellEl.text()).lowercase()
+                val cls = (cellEl.className() + " " + cellEl.select("*").joinToString(" ") { it.className() }).lowercase()
+                val style = cellEl.select("[style]").joinToString(" ") { it.attr("style") }.lowercase()
+                val imgAlt = cellEl.select("img").joinToString(" ") { it.attr("alt") + " " + it.attr("src") }.lowercase()
+                txt.contains("active") || txt.contains("online") || txt == "yes" ||
+                    txt == "●" || cls.contains("active") || cls.contains("online") ||
+                    cls.contains("green") || style.contains("green") ||
+                    imgAlt.contains("online") || imgAlt.contains("active") || imgAlt.contains("green")
+            } ?: false
+
+            items.putIfAbsent(
+                id,
+                DownloadHistoryItem(
+                    id = id,
+                    title = title,
+                    uploader = uploader,
+                    size = size,
+                    completedOn = completedOn,
+                    seedTime = seedTime,
+                    active = active,
+                ),
+            )
+        }
+        if (items.isEmpty()) {
+            doc.select("a[href*='torrents-details.php']").toList().forEach { link ->
+                val id = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                    ?: return@forEach
+                val title = clean(link.text())
+                if (title.isEmpty()) return@forEach
+                val box = link.closest(".card, .download-item, .history-item, li, tr") ?: link.parent()
+                val text = clean(box?.text().orEmpty())
+                items.putIfAbsent(
+                    id,
+                    DownloadHistoryItem(
+                        id = id,
+                        title = title,
+                        uploader = clean(box?.selectFirst("a[href*='account-details.php']")?.text()),
+                        size = SIZE.find(text)?.value.orEmpty(),
+                        completedOn = Regex("(\\d{4}-\\d{2}-\\d{2}[^\\n]*)").find(text)?.value.orEmpty(),
+                        seedTime = Regex("(\\d+[dhms](?:\\s*\\d+[dhms])?)").find(text)?.value.orEmpty(),
+                        active = text.contains("active", true) || text.contains("online", true),
+                    ),
+                )
+            }
+        }
+        return DownloadHistoryPage(
+            items = items.values.toList(),
+            page = page,
+            hasNext = searchHasNext(doc, page),
+        )
+    }
+
+    // ---- activity stats & tracker ----
+
+    /** Reads activities.php's all-time stat cards (Total Upload, Avg Ratio, ...). */
+    private fun parseActivityStats(doc: Document): List<Pair<String, String>> {
+        val wanted = listOf(
+            "Total Upload" to listOf("Total Upload", "Total Uploaded"),
+            "Total Download" to listOf("Total Download", "Total Downloaded"),
+            "Avg Ratio" to listOf("Avg Ratio", "Average Ratio"),
+            "Total Seedtime" to listOf("Total Seedtime", "Total Seed Time"),
+            "Avg Seedtime" to listOf("Avg Seedtime", "Average Seedtime", "Avg Seed Time"),
+            "Avg Upload" to listOf("Avg Upload", "Average Upload"),
+        )
+
+        fun fromBlocks(): Map<String, String> {
+            val found = LinkedHashMap<String, String>()
+            doc.select(".cr-wrapper").forEach { block ->
+                val label = clean(block.selectFirst(".cr-label")?.text()).removePrefix(":").trim()
+                val value = clean(block.selectFirst(".cr-value")?.text()).removePrefix(":").trim()
+                if (label.isNotEmpty() && value.isNotEmpty()) found.putIfAbsent(label, value)
+            }
+            doc.select("table tr").forEach { row ->
+                val cells = row.children().toList().filter { it.tagName() == "td" || it.tagName() == "th" }
+                if (cells.size >= 2) {
+                    val label = clean(cells[0].text()).trimEnd(':').trim()
+                    val value = clean(cells[1].text())
+                    if (label.isNotEmpty() && value.isNotEmpty()) found.putIfAbsent(label, value)
+                }
+            }
+            doc.select("[class*=stat], [class*=Stat], [class*=counter], [class*=Counter]").forEach { el ->
+                val label = clean(el.selectFirst(".label, .stat-label, .title, small, h6")?.text())
+                val value = clean(el.selectFirst(".value, .stat-value, .number, strong, h4")?.text())
+                if (label.isNotEmpty() && value.isNotEmpty()) found.putIfAbsent(label, value)
+            }
+            return found
+        }
+
+        val blocks = fromBlocks()
+        val plain = doc.body().clone().also {
+            it.select("script, style, nav, header, footer").remove()
+        }.text()
+
+        fun extract(candidates: List<String>): String {
+            blocks.entries.firstOrNull { (key, _) ->
+                candidates.any { key.equals(it, ignoreCase = true) || key.startsWith(it, ignoreCase = true) }
+            }?.value?.let { return it.trim().take(60) }
+
+            for (candidate in candidates) {
+                val leaf = doc.allElements.firstOrNull { el ->
+                    el.children().isEmpty() && clean(el.text()).trimEnd(':')
+                        .equals(candidate, ignoreCase = true)
+                }
+                if (leaf != null) {
+                    val parent = leaf.parent()
+                    val siblingTexts = listOfNotNull(
+                        leaf.nextElementSibling(),
+                        parent?.nextElementSibling(),
+                    ).map { clean(it.text()) }.filter { it.isNotEmpty() }
+                    val direct = siblingTexts.firstOrNull { !it.contains(candidate, true) }
+                    if (direct != null) return direct.take(60)
+                    val own = clean(parent?.text().orEmpty())
+                        .replaceFirst(Regex(Regex.escape(candidate), RegexOption.IGNORE_CASE), "")
+                        .trim(' ', ':', '-', '–')
+                    if (own.isNotEmpty() && own.length <= 60 &&
+                        wanted.none { (_, aliases) -> aliases.any { a -> own.contains(a, true) } }
+                    ) return own
+                }
+            }
+
+            val allAliases = wanted.flatMap { it.second }.sortedByDescending { it.length }
+            for (candidate in candidates) {
+                val idx = plain.indexOf(candidate, ignoreCase = true)
+                if (idx < 0) continue
+                val after = plain.substring(idx + candidate.length)
+                    .replace(Regex("^[\\s:]+"), "")
+                val stop = allAliases.mapNotNull { alias ->
+                    after.indexOf(alias, ignoreCase = true).takeIf { it > 0 }
+                }.minOrNull() ?: minOf(after.length, 60)
+                val value = clean(after.take(stop))
+                if (value.isNotEmpty()) return value.take(60)
+            }
+            return ""
+        }
+
+        return wanted.mapNotNull { (label, aliases) ->
+            val value = extract(aliases)
+            if (value.isBlank()) null else label to value
+        }
+    }
+
+    fun parseTrackerStatus(body: String): TrackerStatus {
+        val parsedText = runCatching { Jsoup.parse(body).text() }.getOrNull().orEmpty()
+        val text = clean(parsedText.ifBlank { body })
+        val lower = text.lowercase()
+        val online = when {
+            lower.contains("not active") || lower.contains("inactive") ||
+                lower.contains("offline") || lower.contains("not online") ||
+                lower.contains("not connected") || lower.contains("no peer") -> false
+            lower.contains("online") || lower.contains("active") ||
+                lower.contains("connected") || lower == "1" || lower.startsWith("yes") ||
+                lower.contains("is up") -> true
+            lower == "0" || lower.startsWith("no") -> false
+            else -> null
+        }
+        val label = when (online) {
+            true -> "Tracker status: online"
+            false -> "Tracker status: not active as peer"
+            null -> text.take(140).ifBlank { "Tracker status unavailable" }
+        }
+        return TrackerStatus(online, label)
+    }
+
+    // ---- notifications ----
+
+    fun parseNotifications(html: String): List<NotificationItem> {
+        val doc = Jsoup.parse(html)
+        val root = doc.selectFirst(
+            "#notifications, .notifications, .notification-list, .notification-centre, " +
+                ".notification-center, .my-notifications",
+        ) ?: doc.body()
+
+        fun isContentHref(href: String): Boolean {
+            val lower = href.lowercase()
+            if (lower.isBlank() || lower.startsWith("#") || lower.startsWith("javascript:")) return false
+            return lower.contains("viewtopic") || lower.contains("torrents-details") ||
+                lower.contains("support.php") || lower.contains("ticket") ||
+                lower.contains("messages.php") || lower.contains("mailbox") ||
+                lower.contains("inbox.php") || lower.contains("pm.php") ||
+                lower.contains("private-messages") || lower.contains("comments.php") ||
+                (lower.contains("requests.php") && lower.contains("id="))
+        }
+
+        val anchors = root.select("a[href]").toList().filter { isContentHref(it.attr("href")) }
+            .ifEmpty {
+                doc.select(
+                    "a[href*='viewtopic'], a[href*='torrents-details'], a[href*='support.php'], " +
+                        "a[href*='messages.php'], a[href*='mailbox'], a[href*='inbox'], a[href*='pm.php']",
+                ).toList()
+            }
+        val seenContainers = LinkedHashSet<Element>()
+        val result = mutableListOf<NotificationItem>()
+
+        for (anchor in anchors) {
+            val container = anchor.closest(
+                "tr, li, .notification-item, .notif-item, .notification, .alert, .media, " +
+                    ".list-group-item, .card-panel, .card",
+            ) ?: anchor.parent() ?: continue
+            if (!seenContainers.add(container)) continue
+            val links = container.select("a[href]").toList().filter { isContentHref(it.attr("href")) }
+            val main = (links.maxByOrNull { clean(it.text()).length } ?: anchor)
+            val href = main.attr("href")
+            val url = Tbd.absoluteUrl(href)
+            val titleNode = container.selectFirst(
+                ".notification-title, .notif-title, .title, h4, h5, h6, strong",
+            )
+            val title = clean(main.text()).ifEmpty {
+                clean(titleNode?.text()).ifEmpty { clean(anchor.text()) }
+            }
+            if (title.isEmpty()) continue
+            val timeNode = container.selectFirst(
+                ".notification-time, .notif-time, time, .time, .date, .text-muted, .muted, .small",
+            )
+            val timeValue = timeNode?.let { node ->
+                clean(node.attr("datetime").ifBlank { node.attr("title") }).ifEmpty { clean(node.text()) }
+            }.orEmpty().ifEmpty {
+                Regex(
+                    "\\b(?:\\d{1,2}\\s+[A-Za-z]{3,9}\\s+\\d{4}|\\d{4}-\\d{2}-\\d{2}|" +
+                        "\\d+\\s+(?:sec|secs|second|seconds|min|mins|minute|minutes|hour|hours|day|days|week|weeks|month|months)\\s+ago)\\b",
+                ).find(container.text())?.value.orEmpty()
+            }
+            val cls = (container.className() + " " +
+                container.select(".unread, .notif-unread, .mark-unread").joinToString(" ") { it.className() })
+                .lowercase()
+            val unread = cls.contains("unread") || cls.contains("notif-new") ||
+                container.select(".badge, .unread, .dot, .notif-new").isNotEmpty()
+            val lower = href.lowercase()
+            val kind = when {
+                lower.contains("viewtopic") -> "Topic"
+                lower.contains("torrents-details") -> "Torrent"
+                lower.contains("support.php") || lower.contains("ticket") -> "Support"
+                lower.contains("message") || lower.contains("mailbox") ||
+                    lower.contains("inbox") || lower.contains("pm.php") -> "Mailbox"
+                lower.contains("comments.php") -> "Comment"
+                else -> "Link"
+            }
+            val id = container.id().ifBlank {
+                main.attr("data-id").ifBlank {
+                    Regex("(?:id|topicid|postid)=(\\d+)").find(href)?.groupValues?.get(1).orEmpty()
+                }
+            }.ifBlank { (result.size + 1).toString() }
+            result += NotificationItem(
+                id = id,
+                title = title,
+                time = timeValue,
+                url = url,
+                unread = unread,
+                kind = kind,
+            )
+        }
+        return result.distinctBy { it.url + "|" + it.title }
+    }
+
+    // ---- torrent comments ----
+
+    fun parseComments(html: String, page: Int): CommentPage {
+        val doc = Jsoup.parse(html)
+        val root = doc.selectFirst(
+            "#comments, .comments, #comment-container, .comment-list, .comments-list, #comment-section",
+        ) ?: doc.body()
+
+        val selectorSets = listOf(
+            ".comment-item, .comment-block",
+            ".comment, .comment-row",
+            ".post-container, .media",
+        )
+        fun usable(el: Element): Boolean =
+            clean(el.text()).length > 8 &&
+                (el.selectFirst("a[href*='account-details']") != null ||
+                    el.selectFirst(".comment-body, .comment-text, .comment-content, .body, p") != null)
+
+        val raw: List<Element> = selectorSets.firstNotNullOfOrNull { selector ->
+            root.select(selector).toList().filter(::usable).takeIf { it.isNotEmpty() }
+        } ?: doc.select("table tr").toList().filter {
+            it.selectFirst("a[href*='account-details']") != null && clean(it.text()).length > 20
+        }
+
+        val items = raw.mapIndexedNotNull { index, el ->
+            val authorLink = el.selectFirst("a[href*='account-details']")
+            val author = clean(authorLink?.selectFirst(".tbdrank")?.text() ?: authorLink?.text())
+            val userId = Regex("id=(\\d+)").find(authorLink?.attr("href").orEmpty())
+                ?.groupValues?.get(1).orEmpty()
+            val authorNode = authorLink
+            val rank = el.select(
+                ".poster-rank, .user-rank, .rank, .rank-text, .user-title, .tbdrank",
+            ).toList().firstOrNull {
+                it !== authorNode && !clean(it.text()).equals(author, ignoreCase = true) &&
+                    it !in authorLink?.select(".tbdrank")?.toList().orEmpty()
+            }?.let { clean(it.text()) }.orEmpty()
+            val timeNode = el.selectFirst("time, .comment-time, .time, .date, .posted-on, .post-date, [title]")
+            val time = timeNode?.let {
+                clean(it.attr("datetime").ifBlank { it.attr("title") }).ifEmpty { clean(it.text()) }
+            }.orEmpty()
+            val bodyNode = el.selectFirst(
+                ".comment-body, .comment-text, .comment-content, .comment-message, .body, .content, p",
+            )
+            var body = bodyNode?.let(::htmlBlockText).orEmpty()
+            if (body.isBlank()) {
+                val copy = el.clone()
+                copy.select(
+                    "a[href*='account-details'], .comment-meta, .comment-author, .comment-actions, " +
+                        ".actions, script, style, .tbdrank, .poster-rank, .user-rank, .rank, img",
+                ).remove()
+                body = htmlBlockText(copy)
+            }
+            if (body.isBlank() && author.isBlank()) return@mapIndexedNotNull null
+            val id = el.id().removePrefix("comment").ifBlank {
+                el.attr("data-id").ifBlank { (index + 1).toString() }
+            }
+            CommentItem(
+                id = id,
+                author = author.ifEmpty { "Member" },
+                userId = userId,
+                rank = rank,
+                time = time,
+                body = body,
+            )
+        }.distinctBy { it.id + "|" + it.author + "|" + it.body.take(80) }
+
+        val total = searchTotal(doc) ?: Regex("(?i)(\\d[\\d,]*)\\s+comments?").find(doc.text())
+            ?.groupValues?.get(1)?.replace(",", "")?.toIntOrNull()
+        val hasNext = searchHasNext(doc, page) ||
+            doc.select("a[href*='comments.php'][href*='page=']").mapNotNull {
+                Regex("page=(\\d+)").find(it.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
+            }.any { it > page }
+
+        return CommentPage(items = items, page = page, hasNext = hasNext, total = total)
+    }
+
+    // ---- requests & reseed requests ----
+
+    fun parseRequests(html: String, page: Int): RequestsPage {
+        val doc = Jsoup.parse(html)
+        val categories = doc.select("select[name=reqcat] option, select[name=category] option, #reqcat option")
+            .toList()
+            .mapNotNull { option ->
+                val value = clean(option.attr("value"))
+                val label = clean(option.text())
+                if (value.isEmpty() || label.isEmpty()) null else value to label
+            }
+            .distinctBy { it.first }
+
+        val items = LinkedHashMap<String, RequestItem>()
+        doc.select("tr").toList().forEach { row ->
+            val link = row.select("a[href*='requests.php']").toList()
+                .filter { anchor ->
+                    val href = anchor.attr("href")
+                    Regex("module=show", RegexOption.IGNORE_CASE).containsMatchIn(href) &&
+                        Regex("id=\\d+").containsMatchIn(href)
+                }
+                .maxByOrNull { clean(it.text()).length } ?: return@forEach
+            val id = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                ?: return@forEach
+            val title = clean(link.text())
+            if (title.isEmpty()) return@forEach
+
+            val table = link.closest("table")
+            val headers = tableHeaders(table)
+            val cells = row.children().toList().filter { it.tagName() == "td" }
+            val texts = cells.map { clean(it.text()) }
+
+            fun fromHeader(vararg keys: String): String {
+                val idx = headers.indexOfFirst { header -> keys.any { header.contains(it, true) } }
+                return if (idx >= 0) texts.getOrNull(idx).orEmpty() else ""
+            }
+
+            val titleIdx = cells.indexOfFirst { it.selectFirst("a[href*='requests.php']") === link }
+            val remaining = texts.filterIndexed { index, text ->
+                index != titleIdx && text.isNotEmpty() && text != title
+            }
+            val addedLink = row.select("a[href*='account-details.php']").toList()
+                .firstOrNull { it !== link }
+            var addedBy = clean(addedLink?.text()).ifEmpty { fromHeader("added", "requester", "user", "by") }
+            var category = clean(
+                row.selectFirst("img[title]")?.attr("title")
+                    ?: row.selectFirst(".badge, .label, .cat, [class*=categ]")?.text(),
+            ).ifEmpty { fromHeader("cat", "type") }
+            var bounty = fromHeader("bounty", "upload", "reward")
+            var seedbonus = fromHeader("seedbonus", "bonus", "points")
+            var votes = fromHeader("vote")
+            var expiry = fromHeader("expir")
+            val fallback = remaining.filterNot {
+                it == addedBy || it == category || it == bounty || it == seedbonus || it == votes || it == expiry
+            }
+            fallback.forEach { text ->
+                val lower = text.lowercase()
+                when {
+                    expiry.isBlank() && (
+                        lower.contains("expir") || lower.contains("left") ||
+                            Regex("\\b(?:\\d{1,2}\\s+[A-Za-z]{3,9}|[A-Za-z]{3,9}\\s+\\d{1,2}|\\d{4}-\\d{2}-\\d{2})\\b")
+                                .containsMatchIn(text)
+                        ) -> expiry = text
+                    votes.isBlank() && (lower.contains("vote") ||
+                        (Regex("^\\d+$").matches(text) && bounty.isNotBlank())) -> {
+                        votes = text.replace(Regex("(?i)\\s*votes?"), "").trim()
+                    }
+                    lower.contains("seedbonus") || lower.contains("bonus") ||
+                        lower.contains(" sb") || Regex("^\\d+(?:\\.\\d+)?\\s*(?:SB|pts|points)$", RegexOption.IGNORE_CASE)
+                            .matches(text) -> {
+                            if (seedbonus.isBlank()) seedbonus = text else if (bounty.isBlank()) bounty = text
+                        }
+                    SIZE.containsMatchIn(text) || lower.contains("upload") ||
+                        Regex("^\\d+(?:\\.\\d+)?\\s*(?:GB|MB|TB|GiB|MiB)$", RegexOption.IGNORE_CASE)
+                            .containsMatchIn(text) -> {
+                            if (bounty.isBlank()) bounty = text else if (seedbonus.isBlank()) seedbonus = text
+                        }
+                    category.isBlank() && Tbd.HOME_CATEGORIES.any { it.equals(text, true) } -> category = text
+                    addedBy.isBlank() && Regex("^[\\w .-]{2,24}$").matches(text) -> addedBy = text
+                    votes.isBlank() && Regex("^\\d+$").matches(text) -> votes = text
+                }
+            }
+            if (votes.isNotBlank()) votes = votes.replace(Regex("(?i)\\s*votes?"), "").trim()
+
+            items.putIfAbsent(
+                id,
+                RequestItem(
+                    id = id,
+                    title = title,
+                    bounty = bounty,
+                    seedbonus = seedbonus,
+                    votes = votes,
+                    addedBy = addedBy,
+                    expiry = expiry,
+                    category = category,
+                ),
+            )
+        }
+        return RequestsPage(
+            items = items.values.toList(),
+            page = page,
+            hasNext = searchHasNext(doc, page),
+            categories = categories,
+        )
+    }
+
+    fun parseRequestDetail(html: String, id: String): RequestDetail {
+        val doc = Jsoup.parse(html)
+        val title = clean(
+            doc.selectFirst(".request-title, .content-title h6, .forum-page-title h6, h1, h2, .card-title")?.text(),
+        ).ifEmpty { clean(doc.title().substringBefore(" - ")) }
+
+        val rows = LinkedHashMap<String, String>()
+        doc.select("table tr").toList().forEach { row ->
+            val cells = row.children().toList().filter { it.tagName() == "td" || it.tagName() == "th" }
+            if (cells.size < 2) return@forEach
+            val label = clean(cells[0].text()).trimEnd(':').trim()
+            val copy = cells[1].clone()
+            copy.select("script, style").remove()
+            val value = clean(copy.text())
+            if (label.isNotEmpty() && value.isNotEmpty() && label.length <= 48) {
+                rows.putIfAbsent(label, value)
+            }
+        }
+
+        val descNode = doc.selectFirst(
+            "#description, .request-description, .request-desc, .description, .post-body, " +
+                ".card-panel .content, .panel-body",
+        ) ?: doc.selectFirst(".card-panel, .card")
+        val description = descNode?.let { node ->
+            val copy = node.clone()
+            copy.select("script, style, table, nav, header, footer, .content-title, .request-title, h1, h2").remove()
+            htmlBlockText(copy)
+        }.orEmpty().take(6000).trim()
+
+        return RequestDetail(
+            id = id,
+            title = title.ifEmpty { "Request #$id" },
+            rows = rows.toList(),
+            description = description,
+            url = Tbd.requestDetailUrl(id),
+        )
+    }
+
+    fun parseReseed(html: String, page: Int): ReseedPage {
+        val doc = Jsoup.parse(html)
+        val items = LinkedHashMap<String, ReseedRequest>()
+        doc.select("tr").toList().forEach { row ->
+            val link = row.selectFirst("a[href*='torrents-details.php']") ?: return@forEach
+            val torrentId = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                ?: return@forEach
+            val title = clean(link.text())
+            if (title.isEmpty()) return@forEach
+            val table = link.closest("table")
+            val headers = tableHeaders(table)
+            val texts = row.children().toList()
+                .filter { it.tagName() == "td" }
+                .map { clean(it.text()) }
+            fun fromHeader(vararg keys: String): String {
+                val idx = headers.indexOfFirst { header -> keys.any { header.contains(it, true) } }
+                return if (idx >= 0) texts.getOrNull(idx).orEmpty() else ""
+            }
+            val requester = clean(row.selectFirst("a[href*='account-details.php']")?.text())
+                .ifEmpty { fromHeader("request", "user", "by") }
+            var validTill = fromHeader("valid", "expir", "till", "date")
+            var reward = fromHeader("reward", "bonus", "seedbonus", "points")
+            val remaining = texts.filterNot {
+                it == title || it == requester || it == validTill || it == reward
+            }
+            remaining.forEach { text ->
+                val lower = text.lowercase()
+                when {
+                    validTill.isBlank() && (lower.contains("valid") || lower.contains("expir") ||
+                        lower.contains("left") || Regex("\\b\\d{1,2}\\s+[A-Za-z]{3,9}\\b|\\d{4}-\\d{2}-\\d{2}")
+                            .containsMatchIn(text)) -> validTill = text
+                    reward.isBlank() && (lower.contains("bonus") || lower.contains("reward") ||
+                        lower.contains("sb") || Regex("^[\\d,.]+$").matches(text) ||
+                        SIZE.containsMatchIn(text) || lower.contains("gb") || lower.contains("mb")) ->
+                        reward = text
+                }
+            }
+            if (validTill.isBlank() && remaining.isNotEmpty()) validTill = remaining.first()
+            if (reward.isBlank() && remaining.size > 1) reward = remaining.last()
+            items.putIfAbsent(
+                torrentId,
+                ReseedRequest(
+                    torrentId = torrentId,
+                    title = title,
+                    requester = requester,
+                    validTill = validTill,
+                    reward = reward,
+                ),
+            )
+        }
+        if (items.isEmpty()) {
+            doc.select("a[href*='torrents-details.php']").toList().forEach { link ->
+                val torrentId = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                    ?: return@forEach
+                val title = clean(link.text())
+                if (title.isEmpty()) return@forEach
+                val box = link.closest(".card, .reseed-item, li, tr") ?: link.parent()
+                val text = clean(box?.text().orEmpty()).removePrefix(title).trim()
+                items.putIfAbsent(
+                    torrentId,
+                    ReseedRequest(
+                        torrentId = torrentId,
+                        title = title,
+                        requester = clean(box?.selectFirst("a[href*='account-details.php']")?.text()),
+                        validTill = Regex("(\\d{1,2}\\s+[A-Za-z]{3,9}(?:\\s+\\d{4})?|\\d{4}-\\d{2}-\\d{2})")
+                            .find(text)?.value.orEmpty(),
+                        reward = Regex("([\\d,.]+\\s*(?:GB|MB|TB|SB|seedbonus|points)?)")
+                            .find(text)?.value.orEmpty(),
+                    ),
+                )
+            }
+        }
+        return ReseedPage(items = items.values.toList(), page = page, hasNext = searchHasNext(doc, page))
+    }
+
+    // ---- seedbonus ----
+
+    fun parseSeedbonus(html: String): SeedbonusPage {
+        val doc = Jsoup.parse(html)
+        val bodyText = doc.body().clone().also {
+            it.select("script, style, nav, header, footer").remove()
+        }.text()
+
+        fun findLabel(label: String): String {
+            val leaf = doc.allElements.firstOrNull { el ->
+                el.children().isEmpty() && clean(el.text()).trimEnd(':')
+                    .equals(label, ignoreCase = true)
+            } ?: return ""
+            val parent = leaf.parent()
+            val direct = listOfNotNull(leaf.nextElementSibling(), parent?.nextElementSibling())
+                .map { clean(it.text()) }
+                .firstOrNull { it.isNotEmpty() && !it.equals(label, true) }
+            if (direct != null) return direct.take(40)
+            val own = clean(parent?.text().orEmpty())
+                .replaceFirst(Regex(Regex.escape(label), RegexOption.IGNORE_CASE), "")
+                .trim(' ', ':', '-', '–')
+            return own.take(40)
+        }
+
+        val balance = sequenceOf(
+            doc.selectFirst(".sb-balance, .seedbonus-balance, .bonus-balance, .balance, #balance")
+                ?.text()?.trim().orEmpty(),
+            findLabel("Current Balance"),
+            findLabel("Your Balance"),
+            findLabel("Balance"),
+            Regex("(?i)(?:current|your|available)\\s+balance\\s*[:\\-]?\\s*([\\d,]+(?:\\.\\d+)?)")
+                .find(bodyText)?.groupValues?.get(1).orEmpty(),
+            Regex("(?i)([\\d,]+(?:\\.\\d+)?)\\s*(?:seedbonus|seed bonus|SB|points)\\b")
+                .find(bodyText.substringBefore("How it works", bodyText))?.groupValues?.get(1).orEmpty(),
+        ).map { clean(it).removePrefix(":").trim() }
+            .firstOrNull { it.isNotEmpty() && Regex("\\d").containsMatchIn(it) }.orEmpty()
+
+        val howItems = mutableListOf<String>()
+        val howHeading = doc.select("h1, h2, h3, h4, h5, h6, .card-title, .content-title, strong, b")
+            .toList()
+            .firstOrNull { clean(it.text()).contains("How it works", ignoreCase = true) }
+        if (howHeading != null) {
+            val listItems = howHeading.parent()?.select("li, p")?.map { clean(it.text()) }
+                ?.filter { it.isNotEmpty() && it.length > 4 }.orEmpty()
+            if (listItems.isNotEmpty()) howItems += listItems
+            var sibling = howHeading.closest(".card, .card-panel")?.let { null } ?: howHeading.nextElementSibling()
+            val container = howHeading.closest(".card, .card-panel, section") ?: howHeading.parent()
+            if (container != null && howItems.isEmpty()) {
+                container.select("li, p, .how-it-works-row, .row").toList().forEach {
+                    val t = clean(it.text())
+                    if (t.length > 8 && !t.contains("How it works", true)) howItems += t
+                }
+            }
+        }
+        if (howItems.isEmpty()) {
+            val idx = bodyText.indexOf("How it works", ignoreCase = true)
+            if (idx >= 0) {
+                val afterHow = bodyText.substring(idx + "How it works".length)
+                val shopAt = afterHow.indexOf("Shop", ignoreCase = true)
+                val tail = (if (shopAt >= 0) afterHow.substring(0, shopAt) else afterHow).take(1200)
+                howItems += tail.split(Regex("(?<=[.!?])\\s+|\\s{2,}"))
+                    .map { clean(it) }
+                    .filter { it.length > 12 }
+                    .take(10)
+            }
+        }
+
+        val preferred = doc.select(
+            ".shop-item, .shop-card, .store-item, .product-card, .sb-item, .seedbonus-item, [data-cost]",
+        ).toList()
+        var candidates = preferred.filter { clean(it.text()).length > 6 }
+        if (candidates.isEmpty()) {
+            val costRegex = Regex(
+                "(?i)(?:cost|price)\\s*[:\\-]?\\s*[\\d,]+|" +
+                    "[\\d,]+\\s*(?:seedbonus|seed bonus|SB|points|pts)\\b|\\b(?:seedbonus|points)\\b",
+            )
+            candidates = doc.select(".card, .card-panel").toList().filter { card ->
+                clean(card.text()).length in 10..700 && costRegex.containsMatchIn(card.text()) &&
+                    !clean(card.text()).contains("How it works", ignoreCase = true) &&
+                    card.selectFirst("form[action*=login]") == null
+            }.filter { card ->
+                doc.select(".card, .card-panel").toList().none { other ->
+                    other !== card && other.parents().contains(card) &&
+                        costRegex.containsMatchIn(other.text())
+                }
+            }
+        }
+
+        val shop = mutableListOf<SeedbonusShopItem>()
+        candidates.forEach { card ->
+            val nameNode = card.selectFirst(
+                "h1, h2, h3, h4, h5, h6, .shop-name, .product-name, .item-name, .card-title, .title, strong",
+            )
+            var name = clean(nameNode?.text())
+            val full = clean(card.text())
+            val cost = card.selectFirst("[data-cost]")?.attr("data-cost")?.trim().orEmpty()
+                .ifEmpty { clean(card.selectFirst(".cost, .price, .bonus-cost, .points, .shop-cost")?.text()) }
+                .ifEmpty {
+                    Regex("(?i)(?:cost|price)\\s*[:\\-]?\\s*([\\d,]+(?:\\s*(?:SB|pts|points|seedbonus))?)")
+                        .find(full)?.groupValues?.get(1).orEmpty()
+                }
+                .ifEmpty {
+                    Regex("(?i)([\\d,]+(?:\\s*(?:seedbonus|seed bonus|SB|points|pts)))").find(full)
+                        ?.value.orEmpty()
+                }
+            if (name.isEmpty()) {
+                name = full.takeWhile { it != '\n' }.trim().take(80)
+            }
+            val desc = clean(
+                card.selectFirst(".description, .shop-description, .product-description, .card-text, p")
+                    ?.text(),
+            ).ifEmpty {
+                full.removePrefix(name).removePrefix(cost).trim(' ', '-', ':', '–', '·').take(240)
+            }
+            if (name.isNotEmpty() && (cost.isNotEmpty() || desc.isNotEmpty())) {
+                shop += SeedbonusShopItem(name = name, cost = cost.trim(), description = desc)
+            }
+        }
+
+        return SeedbonusPage(
+            balance = balance,
+            howItWorks = howItems.distinct().take(15),
+            shop = shop.distinctBy { it.name.lowercase() + "|" + it.cost },
+        )
+    }
+
+    fun parseBonusHistory(html: String): List<BonusHistoryItem> {
+        val doc = Jsoup.parse(html)
+        val table = doc.select("table").toList().maxByOrNull { table ->
+            table.select("tr").size
+        } ?: return emptyList()
+        val headers = tableHeaders(table)
+        fun indexOf(vararg keys: String): Int =
+            headers.indexOfFirst { header -> keys.any { header.contains(it, true) } }
+
+        val dateIdx = indexOf("date", "time")
+        val typeIdx = indexOf("type", "action", "trade")
+        val pointsIdx = indexOf("point", "amount", "bonus")
+        val redeemIdx = indexOf("redeem", "value", "cost")
+        val effectIdx = indexOf("effect", "status", "result")
+
+        return table.select("tr").toList().drop(1).mapNotNull { row ->
+            val cells = row.children().toList().filter { it.tagName() == "td" }
+            if (cells.size < 2) return@mapNotNull null
+            val texts = cells.map { clean(it.text()) }
+            if (texts.any { it.contains("No history", true) || it.contains("No records", true) }) {
+                return@mapNotNull null
+            }
+            BonusHistoryItem(
+                date = texts.getOrNull(if (dateIdx >= 0) dateIdx else 0).orEmpty(),
+                type = texts.getOrNull(if (typeIdx >= 0) typeIdx else 1).orEmpty(),
+                points = texts.getOrNull(if (pointsIdx >= 0) pointsIdx else 2).orEmpty(),
+                redeemValue = texts.getOrNull(if (redeemIdx >= 0) redeemIdx else 3).orEmpty(),
+                effect = texts.getOrNull(if (effectIdx >= 0) effectIdx else 4).orEmpty(),
+            )
+        }.filter { listOf(it.date, it.type, it.points, it.redeemValue, it.effect).any(String::isNotBlank) }
+    }
+
+    fun parseSeedRates(html: String): List<SeedRate> {
+        val doc = Jsoup.parse(html)
+        val result = LinkedHashMap<String, SeedRate>()
+        doc.select("tr").toList().forEach { row ->
+            val link = row.selectFirst("a[href*='torrents-details.php']") ?: return@forEach
+            val id = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                ?: return@forEach
+            val title = clean(link.text())
+            if (title.isEmpty()) return@forEach
+            val table = link.closest("table")
+            val headers = tableHeaders(table)
+            val texts = row.children().toList().filter { it.tagName() == "td" }.map { clean(it.text()) }
+            fun fromHeader(vararg keys: String): String {
+                val idx = headers.indexOfFirst { header -> keys.any { header.contains(it, true) } }
+                return if (idx >= 0) texts.getOrNull(idx).orEmpty() else ""
+            }
+            var rate = fromHeader("rate", "point", "bonus", "seedbonus")
+            var seedtime = fromHeader("seed", "time")
+            val size = SIZE.find(row.text())?.value.orEmpty()
+            val remaining = texts.filterNot {
+                it == title || it == rate || it == seedtime || it == size || SIZE.containsMatchIn(it)
+            }
+            remaining.forEach { text ->
+                if (rate.isBlank() && Regex("^[\\d,.]+$").matches(text)) rate = text
+                if (seedtime.isBlank() && Regex("\\d+[dhms]").containsMatchIn(text)) seedtime = text
+            }
+            if (seedtime.isBlank()) {
+                Regex("\\d+[dhms](?:\\s*\\d+[dhms])?").find(row.text())?.value?.let { seedtime = it }
+            }
+            result.putIfAbsent(
+                id,
+                SeedRate(torrentId = id, title = title, rate = rate, seedtime = seedtime, size = size),
+            )
+        }
+        if (result.isEmpty()) {
+            doc.select("a[href*='torrents-details.php']").toList().forEach { link ->
+                val id = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                    ?: return@forEach
+                val title = clean(link.text())
+                if (title.isEmpty()) return@forEach
+                val box = link.closest(".card, .seed-rate, .row, li") ?: link.parent()
+                val text = clean(box?.text().orEmpty()).removePrefix(title)
+                result.putIfAbsent(
+                    id,
+                    SeedRate(
+                        torrentId = id,
+                        title = title,
+                        rate = Regex("[\\d,.]+").find(text)?.value.orEmpty(),
+                        seedtime = Regex("\\d+[dhms](?:\\s*\\d+[dhms])?").find(text)?.value.orEmpty(),
+                        size = SIZE.find(text)?.value.orEmpty(),
+                    ),
+                )
+            }
+        }
+        return result.values.toList()
+    }
+
+    // ---- hit & run ----
+
+    fun parseHnr(html: String): HnrPage {
+        val doc = Jsoup.parse(html)
+        val introParts = mutableListOf<String>()
+        doc.select("h1, h2, h3, h4, h5, h6, .card-title, .content-title, strong").toList()
+            .filter { clean(it.text()).contains("Seed To Go", ignoreCase = true) }
+            .forEach { heading ->
+                val box = heading.closest(".card, .card-panel, section") ?: heading.parent()
+                box?.select("p, li")?.toList()?.forEach { node ->
+                    val t = clean(node.text())
+                    if (t.length > 12) introParts += t
+                }
+            }
+        if (introParts.isEmpty()) {
+            val idx = doc.text().indexOf("Seed To Go", ignoreCase = true)
+            if (idx >= 0) {
+                val slice = doc.text().substring(idx).take(700)
+                introParts += clean(slice)
+            }
+        }
+
+        val items = LinkedHashMap<String, HnrItem>()
+        doc.select("tr").toList().forEach { row ->
+            val link = row.selectFirst("a[href*='torrents-details.php']") ?: return@forEach
+            val torrentId = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                ?: return@forEach
+            val title = clean(link.text())
+            if (title.isEmpty()) return@forEach
+            val table = link.closest("table")
+            val headers = tableHeaders(table)
+            val texts = row.children().toList().filter { it.tagName() == "td" }.map { clean(it.text()) }
+            fun fromHeader(vararg keys: String): String {
+                val idx = headers.indexOfFirst { header -> keys.any { header.contains(it, true) } }
+                return if (idx >= 0) texts.getOrNull(idx).orEmpty() else ""
+            }
+            var seedtime = fromHeader("seed time", "seedtime", "seeding")
+            var seedToGo = fromHeader("to go", "remaining", "required", "need")
+            val dataParts = mutableListOf<String>()
+            val duration = Regex("\\d+[dhms](?:\\s*\\d+[dhms])?")
+            val remaining = texts.filterNot {
+                it == title || it == seedtime || it == seedToGo || it.isEmpty()
+            }
+            remaining.forEach { text ->
+                val lower = text.lowercase()
+                when {
+                    seedToGo.isBlank() && (lower.contains("to go") || lower.contains("remaining") ||
+                        lower.contains("left")) -> seedToGo = text
+                    seedtime.isBlank() && duration.containsMatchIn(text) -> seedtime = text
+                    seedToGo.isBlank() && duration.containsMatchIn(text) && seedtime != text ->
+                        seedToGo = text
+                    else -> dataParts += text
+                }
+            }
+            items.putIfAbsent(
+                torrentId,
+                HnrItem(
+                    torrentId = torrentId,
+                    title = title,
+                    seedtime = seedtime,
+                    seedToGo = seedToGo,
+                    data = dataParts.distinct().joinToString("  ·  "),
+                ),
+            )
+        }
+        if (items.isEmpty()) {
+            doc.select("a[href*='torrents-details.php']").toList().forEach { link ->
+                val torrentId = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                    ?: return@forEach
+                val title = clean(link.text())
+                if (title.isEmpty()) return@forEach
+                val box = link.closest(".card, .hnr-item, li, tr") ?: link.parent()
+                val text = clean(box?.text().orEmpty()).removePrefix(title)
+                val durations = Regex("\\d+[dhms](?:\\s*\\d+[dhms])?").findAll(text)
+                    .map { it.value }.toList()
+                items.putIfAbsent(
+                    torrentId,
+                    HnrItem(
+                        torrentId = torrentId,
+                        title = title,
+                        seedtime = durations.getOrNull(0).orEmpty(),
+                        seedToGo = durations.getOrNull(1).orEmpty(),
+                        data = text.take(160),
+                    ),
+                )
+            }
+        }
+        return HnrPage(
+            intro = introParts.distinct().joinToString("\n\n").take(1500),
+            items = items.values.toList(),
+        )
+    }
+
+    // ---- reference hub (rules / faq) ----
+
+    fun parseReference(html: String, kind: Tbd.ReferenceKind): ReferenceDoc {
+        val doc = Jsoup.parse(html)
+        val title = clean(
+            doc.selectFirst(".content-title h6, .forum-page-title h6, .page-title, .faq-title, h1, h2")?.text(),
+        ).ifEmpty { clean(doc.title().substringBefore(" - ")) }.ifEmpty { kind.label }
+
+        val sections = mutableListOf<ReferenceSection>()
+        fun add(id: String, titleText: String, body: String, url: String = "") {
+            val cleanTitle = clean(titleText)
+            val cleanBody = body.trim()
+            if (cleanTitle.isEmpty()) return
+            val key = if (url.isNotBlank()) "url:$url" else "title:${cleanTitle.lowercase()}"
+            if (sections.any { (if (it.url.isNotBlank()) "url:${it.url}" else "title:${it.title.lowercase()}") == key }) {
+                return
+            }
+            sections += ReferenceSection(
+                id = id.ifBlank { (sections.size + 1).toString() },
+                title = cleanTitle,
+                body = cleanBody,
+                url = url,
+            )
+        }
+
+        // FAQ table variant: one row per question, answer in a second cell or linked page.
+        doc.select("table.kuddus-faq-table tr").toList().forEach { row ->
+            val link = row.selectFirst("a[href]")
+            val cells = row.children().toList().filter { it.tagName() == "td" || it.tagName() == "th" }
+            val titleText = clean(link?.text()).ifEmpty {
+                clean(cells.firstOrNull()?.text()).ifEmpty { clean(row.text()).take(100) }
+            }
+            val body = if (cells.size >= 2) {
+                cells.drop(1).joinToString("\n") { clean(it.text()) }.trim()
+            } else {
+                clean(row.text()).removePrefix(titleText).trim()
+            }
+            val href = link?.attr("href").orEmpty()
+            val url = if (href.isNotBlank() && !href.startsWith("#") &&
+                (href.contains("faq.php") || href.contains("rules.php") || href.contains("support.php"))
+            ) Tbd.absoluteUrl(href) else ""
+            add(link?.attr("id").orEmpty(), titleText, body, url)
+        }
+
+        // Accordion / card variant: a heading followed by an answer body.
+        doc.select(".accordion-item, .faq-item, .rule-item, details, .card-panel, .panel").toList()
+            .forEach { item ->
+                val heading = item.selectFirst(
+                    "summary, .accordion-header, .accordion-button, .faq-question, .rule-title, " +
+                        ".card-header, .card-title, .panel-heading, h1, h2, h3, h4, h5, h6",
+                ) ?: return@forEach
+                val titleText = clean(heading.text())
+                if (titleText.isEmpty() || titleText.equals(title, true) ||
+                    titleText.length > 220
+                ) return@forEach
+                val bodyNode = item.selectFirst(
+                    ".accordion-body, .accordion-content, .faq-answer, .rule-content, .card-body, " +
+                        ".card-content, .panel-body, .content, .body, article",
+                )
+                var body = bodyNode?.let { node ->
+                    if (node === heading) "" else {
+                        val copy = node.clone()
+                        copy.select("script, style, form, button, .btn").remove()
+                        htmlBlockText(copy)
+                    }
+                }.orEmpty()
+                if (body.isBlank()) {
+                    val copy = item.clone()
+                    copy.select("script, style, form, button, .btn, summary, .accordion-header, .card-header, .card-title").remove()
+                    body = htmlBlockText(copy)
+                }
+                if (body.length > 3 && body != titleText) {
+                    val link = item.selectFirst("a[href*='faq.php'], a[href*='rules.php']")
+                    val href = link?.attr("href").orEmpty()
+                    val url = if (href.isNotBlank() && !href.startsWith("#") &&
+                        Regex("(?:id|section|view|p)=\\d+").containsMatchIn(href)
+                    ) Tbd.absoluteUrl(href) else ""
+                    add(item.id(), titleText, body, url)
+                }
+            }
+
+        // Heading-based variant: content split under each heading.
+        if (sections.isEmpty()) {
+            val container = doc.selectFirst(".card-panel .content, .article-content, #content, .post-body, article, .card-panel")
+                ?: doc.body()
+            val headings = container.select("h1, h2, h3, h4, h5, h6").toList()
+            headings.forEachIndexed { index, heading ->
+                val headingText = clean(heading.text())
+                if (headingText.isEmpty() || headingText.equals(title, true)) return@forEachIndexed
+                val body = StringBuilder()
+                var sibling = heading.nextElementSibling()
+                while (sibling != null &&
+                    !Regex("^h[1-6]$").matches(sibling.tagName())
+                ) {
+                    val text = htmlBlockText(sibling)
+                    if (text.isNotBlank()) {
+                        if (body.isNotEmpty()) body.append("\n\n")
+                        body.append(text)
+                    }
+                    val nested = sibling.select("h1, h2, h3, h4, h5, h6").firstOrNull()
+                    if (nested != null) break
+                    sibling = sibling.nextElementSibling()
+                }
+                if (body.isNotBlank()) {
+                    add(heading.id(), headingText, body.toString(), "")
+                } else {
+                    val link = heading.selectFirst("a[href]")
+                    val href = link?.attr("href").orEmpty()
+                    val url = if (href.isNotBlank() && !href.startsWith("#")) Tbd.absoluteUrl(href) else ""
+                    if (url.isNotBlank()) add(heading.id(), headingText, "", url)
+                }
+            }
+        }
+
+        // Link-list variant: each rule / FAQ article is its own page.
+        val articleLinks = doc.select("a[href]").toList().filter { anchor ->
+            val href = anchor.attr("href")
+            val lower = href.lowercase()
+            val matchesPage = lower.contains(kind.path) || lower.contains("support.php")
+            val hasDetail = Regex("(?:id|section|view|article|p)=\\d+").containsMatchIn(lower)
+            val anchorId = href.substringAfter('#', "")
+            title.isNotEmpty() && ((matchesPage && hasDetail) ||
+                (href.startsWith("#") && anchorId.isNotBlank() && anchor.text().trim().length in 3..140))
+        }
+        articleLinks.forEach { anchor ->
+            val href = anchor.attr("href")
+            val titleText = clean(anchor.text())
+            if (titleText.isEmpty()) return@forEach
+            val url = if (href.startsWith("#")) "" else Tbd.absoluteUrl(href)
+            val existingBody = sections.firstOrNull {
+                (url.isNotBlank() && it.url == url) ||
+                    ("#" + it.id == href) ||
+                    it.title.equals(titleText, true)
+            }?.body.orEmpty()
+            val id = if (href.startsWith("#")) href.removePrefix("#") else ""
+            add(id, titleText, existingBody, url)
+        }
+
+        if (sections.isEmpty()) {
+            val node = doc.selectFirst(".card-panel .content, .article-content, #content, .post-body, .card-panel")
+                ?: doc.body()
+            val copy = node.clone()
+            copy.select("script, style, nav, header, footer, .content-title").remove()
+            val body = htmlBlockText(copy)
+            if (body.isNotBlank()) {
+                add("1", kind.label, body.take(12000), "")
+            }
+        }
+
+        return ReferenceDoc(title = title, sections = sections)
+    }
+
+    /** Detail page of a rule / FAQ article: its title and readable body text. */
+    fun parseReferenceArticle(html: String, fallbackTitle: String): Pair<String, String> {
+        val doc = Jsoup.parse(html)
+        val title = clean(
+            doc.selectFirst(".content-title h6, .forum-page-title h6, .faq-title, .page-title, h1, h2, h3")?.text(),
+        ).ifEmpty { fallbackTitle }
+        val node = doc.select(
+            ".faq-content, .rule-content, .article-content, .post-body, .card-panel .content, " +
+                ".card-body, #content, .card-panel, article",
+        ).toList().firstOrNull { candidate ->
+            val text = clean(candidate.text())
+            text.length > 20 && candidate.selectFirst("form[action*=login], input[type=password]") == null &&
+                !text.contains("account-logout", true)
+        } ?: doc.body()
+        val copy = node.clone()
+        copy.select(
+            "script, style, nav, header, footer, form, button, .content-title, .page-title, h1, h2, " +
+                ".cnav, .navbar, .breadcrumb, .pagination",
+        ).remove()
+        var body = htmlBlockText(copy).take(12000).trim()
+        if (body.isBlank()) {
+            body = htmlBlockText(doc.body()).take(12000).trim()
+        }
+        return title to body
+    }
+
+    // ---- reference: user classes & teams ----
+
+    fun parseUserClasses(html: String): List<UserClassInfo> {
+        val doc = Jsoup.parse(html)
+        val result = LinkedHashMap<String, UserClassInfo>()
+        doc.select("tr").toList().forEach { row ->
+            val cells = row.children().toList().filter { it.tagName() == "td" || it.tagName() == "th" }
+            if (cells.size < 2) return@forEach
+            val texts = cells.map { clean(it.text()) }
+            if (texts.any { it.equals("Class", true) || it.equals("Rank", true) || it.equals("Name", true) }) {
+                return@forEach
+            }
+            if (texts[0].isEmpty() || texts.drop(1).all { it.isEmpty() }) return@forEach
+            val table = row.closest("table")
+            val headers = tableHeaders(table)
+            val reqIdx = headers.indexOfFirst { it.contains("require", true) || it.contains("need", true) }
+            val perkIdx = headers.indexOfFirst { it.contains("perk", true) || it.contains("benefit", true) || it.contains("privilege", true) }
+            val name = texts[0]
+            val requirements = texts.getOrNull(if (reqIdx >= 0) reqIdx else 1).orEmpty()
+            val perks = if (perkIdx >= 0) texts.getOrNull(perkIdx).orEmpty()
+            else texts.drop(if (reqIdx >= 0) maxOf(2, reqIdx + 1) else 2).filter { it.isNotBlank() }
+                .joinToString("  ·  ")
+            result.putIfAbsent(name.lowercase(), UserClassInfo(name, requirements, perks))
+        }
+        if (result.isEmpty()) {
+            doc.select(".card, .card-panel, .user-class, .rank-item, .class-item").toList().forEach { card ->
+                val heading = card.selectFirst("h1, h2, h3, h4, h5, h6, .card-title, .title, strong")
+                    ?: return@forEach
+                val name = clean(heading.text())
+                if (name.isEmpty() || name.length > 80) return@forEach
+                val full = clean(card.text()).removePrefix(name).trim()
+                if (full.length < 4) return@forEach
+                val requirements = Regex("(?i)requirements?\\s*[:\\-]\\s*(.+?)(?=\\bperks?\\b|$)")
+                    .find(full)?.groupValues?.get(1)?.trim().orEmpty()
+                val perks = Regex("(?i)perks?\\s*[:\\-]\\s*(.+)$").find(full)?.groupValues?.get(1)?.trim().orEmpty()
+                result.putIfAbsent(
+                    name.lowercase(),
+                    UserClassInfo(
+                        name = name,
+                        requirements = requirements.ifEmpty { full.take(180) },
+                        perks = perks,
+                    ),
+                )
+            }
+        }
+        return result.values.toList()
+    }
+
+    fun parseTeams(html: String): List<TeamInfo> {
+        val doc = Jsoup.parse(html)
+        val result = LinkedHashMap<String, TeamInfo>()
+        var headers = emptyList<String>()
+        doc.select("table").toList().forEach { table ->
+            val h = tableHeaders(table)
+            if (h.isNotEmpty()) headers = h
+        }
+        doc.select("tr").toList().forEach { row ->
+            val cells = row.children().toList().filter { it.tagName() == "td" || it.tagName() == "th" }
+            if (cells.size < 2) return@forEach
+            val texts = cells.map { clean(it.text()) }
+            if (texts.any { it.equals("Team", true) || it.equals("Name", true) }) return@forEach
+            val table = row.closest("table")
+            val th = tableHeaders(table).ifEmpty { headers }
+            fun idx(vararg keys: String) = th.indexOfFirst { header -> keys.any { header.contains(it, true) } }
+            val nameIdx = idx("team", "name").takeIf { it >= 0 } ?: 0
+            val ownerIdx = idx("owner", "leader", "founder")
+            val membersIdx = idx("member", "size", "count")
+            val descIdx = idx("desc", "about", "info")
+            val name = texts.getOrNull(nameIdx).orEmpty()
+            if (name.isEmpty() || name.length > 100) return@forEach
+            val owner = texts.getOrNull(if (ownerIdx >= 0) ownerIdx else 1).orEmpty()
+            val members = if (membersIdx >= 0) texts.getOrNull(membersIdx).orEmpty() else ""
+            val desc = if (descIdx >= 0) texts.getOrNull(descIdx).orEmpty()
+            else texts.filterIndexed { index, text ->
+                index != nameIdx && index != ownerIdx && index != membersIdx && text.isNotBlank() && text != name
+            }.joinToString("  ·  ")
+            if (owner.isEmpty() && desc.isEmpty()) return@forEach
+            result.putIfAbsent(name.lowercase(), TeamInfo(name, owner, members, desc))
+        }
+        if (result.isEmpty()) {
+            doc.select(".team, .team-card, .card-panel, .card").toList().forEach { card ->
+                val heading = card.selectFirst("h1, h2, h3, h4, h5, h6, .card-title, .team-name, .title")
+                    ?: return@forEach
+                val name = clean(heading.text())
+                if (name.isEmpty() || name.length > 100) return@forEach
+                val full = clean(card.text()).removePrefix(name).trim()
+                if (full.length < 6) return@forEach
+                val owner = clean(card.selectFirst("a[href*='account-details.php']")?.text())
+                    .ifEmpty { Regex("(?i)owner\\s*[:\\-]\\s*([^\\n·|]+)").find(full)?.groupValues?.get(1)?.trim().orEmpty() }
+                val members = Regex("(?i)members?\\s*[:\\-]?\\s*(\\d+)").find(full)?.groupValues?.get(1).orEmpty()
+                result.putIfAbsent(name.lowercase(), TeamInfo(name, owner, members, full.take(400)))
+            }
+        }
+        return result.values.toList()
+    }
+
+    // ---- small parser helpers ----
+
+    private fun tableHeaders(table: Element?): List<String> {
+        if (table == null) return emptyList()
+        val head = table.select("thead tr").firstOrNull()
+            ?: table.select("tr").firstOrNull { row ->
+                row.children().toList().any { it.tagName() == "th" }
+            }
+            ?: return emptyList()
+        return head.children().toList().map { clean(it.text()).lowercase() }
+    }
+
 
     /** True when body looks like the site's sign-in/verification page rather than an app page. */
     fun looksLikeLogin(html: String): Boolean {

@@ -322,6 +322,160 @@ class TbdSession(context: Context) {
         }
     }
 
+    // ---------------------------------------------------------------- personal / community
+
+    suspend fun bookmarks(): BookmarksPage {
+        val html = getHtml(Tbd.BOOKMARKS_PAGE)
+        return TbdParser.parseBookmarks(html)
+    }
+
+    suspend fun downloadHistory(query: String, page: Int): DownloadHistoryPage {
+        val html = getHtml(Tbd.downloadHistoryUrl(query, page))
+        return TbdParser.parseDownloadHistory(html, page)
+    }
+
+    suspend fun notifications(query: String = ""): List<NotificationItem> {
+        val html = getHtml(Tbd.notificationsUrl(query))
+        return TbdParser.parseNotifications(html)
+    }
+
+    /** Asks the site's notification task to mark everything read. */
+    suspend fun markNotificationsRead(ids: List<String> = emptyList()): Boolean {
+        val fields = mutableListOf("task" to "markNotificationsAsRead")
+        ids.take(40).forEach { fields += "ids[]" to it }
+        val body = postRaw(Tbd.AJAX_SCRIPTS, fields, Tbd.notificationsUrl())
+        if (body.isBlank()) return true
+        val lower = body.lowercase()
+        return lower.contains("success") || lower.contains("\"ok\"") ||
+            lower.contains("true") || lower.contains("done") ||
+            lower.contains("marked") || lower.contains("read")
+    }
+
+    /** Unread count straight from the site's pending-notifications task (JSON or plain number). */
+    suspend fun pendingNotifications(): Int? {
+        val body = postRaw(
+            Tbd.AJAX_SCRIPTS,
+            listOf("task" to "getPendingNotifications"),
+            Tbd.notificationsUrl(),
+        )
+        if (body.isBlank() || body.trimStart().startsWith("<")) return null
+        runCatching {
+            val json = org.json.JSONObject(body)
+            for (key in listOf("count", "pending", "unread", "total", "notifications")) {
+                if (!json.has(key) || json.isNull(key)) continue
+                when (val value = json.opt(key)) {
+                    is Number -> return value.toInt()
+                    is String -> value.trim().toIntOrNull()?.let { return it }
+                    is org.json.JSONArray -> return value.length()
+                }
+            }
+        }
+        return Regex("\\d+").find(body)?.value?.toIntOrNull()
+    }
+
+    suspend fun snoozeNotification(id: String, time: String): Boolean {
+        val body = postRaw(
+            Tbd.AJAX_SCRIPTS,
+            listOf("task" to "snoozeNotification", "id" to id, "time" to time),
+            Tbd.notificationsUrl(),
+        )
+        return body.isBlank() || body.lowercase().contains("success")
+    }
+
+    suspend fun comments(torrentId: String, page: Int): CommentPage {
+        val html = getHtml(Tbd.commentsUrl(torrentId, page))
+        return TbdParser.parseComments(html, page)
+    }
+
+    suspend fun requests(
+        sort: Tbd.RequestSort,
+        query: String,
+        category: String,
+        mineUserId: String,
+        page: Int,
+    ): RequestsPage {
+        val html = getHtml(Tbd.requestsUrl(sort, query, category, mineUserId, page))
+        return TbdParser.parseRequests(html, page)
+    }
+
+    suspend fun requestDetail(id: String): RequestDetail {
+        val html = getHtml(Tbd.requestDetailUrl(id))
+        return TbdParser.parseRequestDetail(html, id)
+    }
+
+    suspend fun reseedRequests(page: Int): ReseedPage {
+        val html = getHtml(Tbd.reseedUrl(page))
+        return TbdParser.parseReseed(html, page)
+    }
+
+    suspend fun seedbonus(): SeedbonusPage {
+        val html = getHtml(Tbd.SEEDBONUS_PAGE)
+        return TbdParser.parseSeedbonus(html)
+    }
+
+    suspend fun seedbonusHistory(page: Int): List<BonusHistoryItem> {
+        val html = getHtml(Tbd.seedbonusHistoryUrl(page))
+        return TbdParser.parseBonusHistory(html)
+    }
+
+    suspend fun seedbonusBreakdown(): List<SeedRate> {
+        val html = getHtml(Tbd.seedbonusBreakdownUrl())
+        return TbdParser.parseSeedRates(html)
+    }
+
+    suspend fun hnr(): HnrPage {
+        val html = getHtml(Tbd.hnrUrl())
+        return TbdParser.parseHnr(html)
+    }
+
+    suspend fun reference(kind: Tbd.ReferenceKind): ReferenceDoc {
+        val html = getHtml(Tbd.referenceUrl(kind))
+        return TbdParser.parseReference(html, kind)
+    }
+
+    suspend fun referenceArticle(url: String, fallbackTitle: String): Pair<String, String> {
+        val html = getHtml(url)
+        return TbdParser.parseReferenceArticle(html, fallbackTitle)
+    }
+
+    suspend fun userClasses(): List<UserClassInfo> {
+        val html = getHtml(Tbd.USER_CLASSES_PAGE)
+        return TbdParser.parseUserClasses(html)
+    }
+
+    suspend fun teams(): List<TeamInfo> {
+        val html = getHtml(Tbd.TEAMS_PAGE)
+        return TbdParser.parseTeams(html)
+    }
+
+    suspend fun trackerStatus(userId: String): TrackerStatus {
+        val html = getHtml(Tbd.trackerUrl(userId))
+        return TbdParser.parseTrackerStatus(html)
+    }
+
+    /** Latest GitHub release of the app itself; null when offline or nothing is published. */
+    suspend fun latestRelease(): UpdateInfo? = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(Tbd.GITHUB_LATEST)
+            .header("Accept", "application/vnd.github+json")
+            .build()
+        runCatching {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body?.string().orEmpty()
+                val json = org.json.JSONObject(body)
+                val tag = json.optString("tag_name").trim().removePrefix("v").removePrefix("V")
+                if (tag.isEmpty()) return@use null
+                UpdateInfo(
+                    tag = json.optString("tag_name").trim(),
+                    version = tag,
+                    url = json.optString("html_url"),
+                    notes = json.optString("body").take(4000),
+                )
+            }
+        }.getOrNull()
+    }
+
     // ---------------------------------------------------------------- transport
 
     private suspend fun getHtml(url: String): String = withContext(Dispatchers.IO) {
@@ -360,6 +514,33 @@ class TbdSession(context: Context) {
             if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
             val body = response.body?.string().orEmpty()
             checkUsable(body)
+            body
+        }
+    }
+
+    /** POST that accepts JSON / plain-text AJAX replies (ajscripts.php tasks). */
+    private suspend fun postRaw(
+        path: String,
+        fields: List<Pair<String, String>>,
+        referer: String,
+    ): String = withContext(Dispatchers.IO) {
+        val form = fields.joinToString("&") { (key, value) -> encode(key) + "=" + encode(value) }
+        val request = Request.Builder()
+            .url(Tbd.BASE + path)
+            .header("Accept", "application/json, text/javascript, */*; q=0.01")
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Origin", Tbd.BASE)
+            .header("Referer", referer)
+            .post(form.toRequestBody(FORM))
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            val body = response.body?.string().orEmpty()
+            if (body.contains("<title>Just a moment", ignoreCase = true)) {
+                throw IOException("Cloudflare wants a browser check. Reopen the sign-in page.")
+            }
             body
         }
     }
