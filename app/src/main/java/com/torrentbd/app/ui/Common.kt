@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,6 +47,9 @@ import com.torrentbd.app.Torrent
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 
+/** True while the user has chosen "Data saver": posters and avatars are left unloaded. */
+val LocalDataSaver = staticCompositionLocalOf { false }
+
 /** A poster with a neutral box underneath, so the layout stays stable while loading. */
 @Composable
 fun PosterImage(
@@ -54,7 +58,7 @@ fun PosterImage(
     contentDescription: String? = null,
 ) {
     Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
-        if (url.isNotBlank()) {
+        if (url.isNotBlank() && !LocalDataSaver.current) {
             val context = LocalContext.current
             AsyncImage(
                 model = ImageRequest.Builder(context).data(url).crossfade(true).build(),

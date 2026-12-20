@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -20,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -130,6 +132,64 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
         }
 
         Card(Modifier.staggeredAppear(2)) {
+            Column(Modifier.padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Data saver", style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Skips posters and profile pictures in lists to save mobile data.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Switch(
+                        checked = state.dataSaver,
+                        onCheckedChange = vm::setDataSaver,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Recently viewed and cached reference pages",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "Stored only on this device; clearing them does not touch your bookmarks or " +
+                        "downloads on the site.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = vm::clearLocalData) { Text("Clear local data") }
+            }
+        }
+
+        Card(Modifier.staggeredAppear(3)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Updates", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Checks GitHub releases at most once a day on launch.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = vm::checkForUpdates,
+                    enabled = !state.updateChecking,
+                ) {
+                    if (state.updateChecking) {
+                        ExpressiveLoader(size = 16.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (state.updateChecking) "Checking…" else "Check for updates")
+                }
+            }
+        }
+
+        Card(Modifier.staggeredAppear(4)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Session", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))

@@ -77,23 +77,40 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.torrentbd.app.ui.ActivityOverviewScreen
+import com.torrentbd.app.ui.BonusBreakdownScreen
+import com.torrentbd.app.ui.BonusHistoryScreen
+import com.torrentbd.app.ui.BookmarksScreen
 import com.torrentbd.app.ui.BrowseScreen
+import com.torrentbd.app.ui.DownloadHistoryScreen
 import com.torrentbd.app.ui.ExclusivesScreen
 import com.torrentbd.app.ui.ForumBoardScreen
 import com.torrentbd.app.ui.ForumTopicScreen
 import com.torrentbd.app.ui.ForumsScreen
 import com.torrentbd.app.ui.FeaturedScreen
 import com.torrentbd.app.ui.FilmographyScreen
+import com.torrentbd.app.ui.HnrScreen
 import com.torrentbd.app.ui.HomeTorrentsScreen
 import com.torrentbd.app.ui.LoadingScreen
+import com.torrentbd.app.ui.LocalDataSaver
 import com.torrentbd.app.ui.LoginScreen
 import com.torrentbd.app.ui.MediaDetailScreen
+import com.torrentbd.app.ui.NotificationsScreen
 import com.torrentbd.app.ui.NoticeBanner
 import com.torrentbd.app.ui.ProfileAvatar
 import com.torrentbd.app.ui.ProfileScreen
+import com.torrentbd.app.ui.ReferenceArticleScreen
+import com.torrentbd.app.ui.ReferenceScreen
+import com.torrentbd.app.ui.RequestDetailScreen
+import com.torrentbd.app.ui.RequestsScreen
+import com.torrentbd.app.ui.ReseedScreen
+import com.torrentbd.app.ui.SeedbonusScreen
 import com.torrentbd.app.ui.SettingsScreen
 import com.torrentbd.app.ui.TbdTheme
+import com.torrentbd.app.ui.TeamsScreen
 import com.torrentbd.app.ui.TorrentDetailScreen
+import com.torrentbd.app.ui.UpdateNotice
+import com.torrentbd.app.ui.UserClassesScreen
 import com.torrentbd.app.ui.WatchlistsScreen
 import com.torrentbd.app.ui.bouncyClickable
 import com.torrentbd.app.ui.rememberReducedMotion
@@ -129,8 +146,10 @@ class MainActivity : ComponentActivity() {
                 ),
             ) {
                 TbdTheme(dark = dark) {
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                        AppRoot(vm)
+                    CompositionLocalProvider(LocalDataSaver provides vm.state.dataSaver) {
+                        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                            AppRoot(vm)
+                        }
                     }
                 }
             }
@@ -165,6 +184,7 @@ private sealed interface Route {
     data object Filmography : Route
     data object Watchlists : Route
     data object Featured : Route
+    data class Over(val overlay: Overlay) : Route
 }
 
 private fun routeKey(route: Route): String = when (route) {
@@ -177,6 +197,7 @@ private fun routeKey(route: Route): String = when (route) {
     Route.Filmography -> "filmography"
     Route.Watchlists -> "watchlists"
     Route.Featured -> "featured"
+    is Route.Over -> "overlay:${route.overlay}"
 }
 
 private fun routeRank(route: Route): Int = when (route) {
@@ -196,14 +217,23 @@ private fun peekRouteFor(route: Route, state: UiState): Route? = when (route) {
         state.forumId.isNotBlank() -> Route.Board(state.forumBoard, state.forumId)
         state.mediaDetailId.isNotBlank() ->
             Route.Media(state.mediaDetail, state.mediaDetailId, state.mediaDetailKind)
+        state.overlay != null -> Route.Over(state.overlay)
         else -> Route.Tab(state.tab)
     }
-    is Route.Topic ->
-        if (state.forumId.isNotBlank()) Route.Board(state.forumBoard, state.forumId)
-        else Route.Tab(state.tab)
+    is Route.Topic -> when {
+        state.forumId.isNotBlank() -> Route.Board(state.forumBoard, state.forumId)
+        state.overlay != null -> Route.Over(state.overlay)
+        else -> Route.Tab(state.tab)
+    }
     is Route.Media -> when {
         state.watchlistsOpen -> Route.Watchlists
         state.filmographyOpen -> Route.Filmography
+        state.overlay != null -> Route.Over(state.overlay)
+        else -> Route.Tab(state.tab)
+    }
+    is Route.Over -> when (val overlay = route.overlay) {
+        is Overlay.ReferenceArticle -> Route.Over(Overlay.Reference(overlay.kind))
+        is Overlay.RequestDetail -> Route.Over(Overlay.Requests)
         else -> Route.Tab(state.tab)
     }
     Route.Filmography ->
@@ -220,6 +250,7 @@ private fun peekRouteFor(route: Route, state: UiState): Route? = when (route) {
         state.filmographyOpen -> Route.Filmography
         state.watchlistsOpen -> Route.Watchlists
         state.featuredOpen -> Route.Featured
+        state.overlay != null -> Route.Over(state.overlay)
         else -> Route.Tab(state.tab)
     }
     is Route.Board, Route.Watchlists, Route.Featured -> Route.Tab(state.tab)
@@ -249,6 +280,7 @@ private fun AppRoot(vm: MainViewModel) {
         !state.signedIn || state.showAuth -> LoginScreen(state = state, vm = vm)
 
         else -> {
+            val overlay = state.overlay
             val route: Route = when {
                 state.showProfile -> Route.Profile
                 state.torrentDetailId.isNotBlank() ->
@@ -262,6 +294,7 @@ private fun AppRoot(vm: MainViewModel) {
                 state.filmographyOpen -> Route.Filmography
                 state.watchlistsOpen -> Route.Watchlists
                 state.featuredOpen -> Route.Featured
+                overlay != null -> Route.Over(overlay)
                 else -> Route.Tab(state.tab)
             }
 
@@ -274,6 +307,7 @@ private fun AppRoot(vm: MainViewModel) {
                 Route.Filmography -> vm::closeFilmography
                 Route.Watchlists -> vm::closeWatchlists
                 Route.Featured -> vm::closeFeatured
+                is Route.Over -> vm::closeOverlay
                 is Route.Tab -> null
             }
 
@@ -432,6 +466,10 @@ private fun AppRoot(vm: MainViewModel) {
             }
         }
     }
+
+    state.updateInfo?.let { release ->
+        UpdateNotice(release = release, onDismiss = vm::dismissUpdate)
+    }
 }
 
 /** The body of a route, shared by the live screen and the predictive-back peek. */
@@ -446,6 +484,7 @@ private fun RouteContent(route: Route, state: UiState, vm: MainViewModel) {
         Route.Filmography -> FilmographyScreen(state, vm)
         Route.Watchlists -> WatchlistsScreen(state, vm)
         Route.Featured -> FeaturedScreen(state, vm)
+        is Route.Over -> OverlayContent(route.overlay, state, vm)
         is Route.Tab -> when (route.index) {
             0 -> ExclusivesScreen(state, vm)
             1 -> HomeTorrentsScreen(state, vm)
@@ -453,6 +492,28 @@ private fun RouteContent(route: Route, state: UiState, vm: MainViewModel) {
             3 -> ForumsScreen(state, vm)
             else -> SettingsScreen(state, vm)
         }
+    }
+}
+
+/** Body for every 0.11.0 "Personal" / reference overlay screen. */
+@Composable
+private fun OverlayContent(overlay: Overlay, state: UiState, vm: MainViewModel) {
+    when (overlay) {
+        Overlay.Bookmarks -> BookmarksScreen(state, vm)
+        Overlay.DownloadHistory -> DownloadHistoryScreen(state, vm)
+        Overlay.Activity -> ActivityOverviewScreen(state, vm)
+        Overlay.Notifications -> NotificationsScreen(state, vm)
+        Overlay.Requests -> RequestsScreen(state, vm)
+        is Overlay.RequestDetail -> RequestDetailScreen(state, vm)
+        Overlay.Reseed -> ReseedScreen(state, vm)
+        Overlay.Seedbonus -> SeedbonusScreen(state, vm)
+        Overlay.BonusHistory -> BonusHistoryScreen(state, vm)
+        Overlay.BonusBreakdown -> BonusBreakdownScreen(state, vm)
+        Overlay.Hnr -> HnrScreen(state, vm)
+        is Overlay.Reference -> ReferenceScreen(state, vm)
+        is Overlay.ReferenceArticle -> ReferenceArticleScreen(state, vm)
+        Overlay.UserClasses -> UserClassesScreen(state, vm)
+        Overlay.Teams -> TeamsScreen(state, vm)
     }
 }
 
@@ -572,16 +633,32 @@ private fun ProfileBubble(state: UiState, selected: Boolean, onClick: () -> Unit
         label = "profileRing",
     )
     val avatarUrl = state.profile?.avatarUrl.orEmpty()
-    Box(
-        modifier = Modifier
-            .padding(end = 6.dp)
-            .size(40.dp)
-            .clip(CircleShape)
-            .border(2.dp, ring, CircleShape)
-            .bouncyClickable(onClick = onClick)
-            .padding(3.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        ProfileAvatar(url = avatarUrl, size = 32)
+    Box(modifier = Modifier.padding(end = 6.dp).size(40.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .border(2.dp, ring, CircleShape)
+                .bouncyClickable(onClick = onClick)
+                .padding(3.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            ProfileAvatar(url = avatarUrl, size = 32)
+        }
+        if (state.unreadCount > 0) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .background(MaterialTheme.colorScheme.error, CircleShape)
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = if (state.unreadCount > 99) "99+" else state.unreadCount.toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onError,
+                )
+            }
+        }
     }
 }

@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.torrentbd.app.DetailSection
 import com.torrentbd.app.MainViewModel
+import com.torrentbd.app.Tbd
 import com.torrentbd.app.TorrentDetail
 import com.torrentbd.app.UiState
 
@@ -362,6 +363,121 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable { viewerIndex = index },
                                 contentDescription = "Screenshot",
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "comments-header") {
+            DetailCard(
+                title = "Comments" + (state.commentsTotal?.let { " ($it)" }
+                    ?: state.comments.takeIf { it.isNotEmpty() }?.let { " (${it.size})" }
+                    ?: ""),
+                slot = nextSlot(),
+                action = {
+                    TextButton(onClick = {
+                        runCatching { uri.openUri(Tbd.commentsUrl(detail.id, 1)) }
+                    }) { Text("Open in browser") }
+                },
+            ) {
+                Text(
+                    text = "Read-only on this screen — posting comments arrives in 0.12.0.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.commentsLoading && state.comments.isEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ExpressiveLoader(size = 16.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Loading comments…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                } else if (state.comments.isEmpty()) {
+                    Text(
+                        text = "No comments on this torrent yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Text(
+                        text = "Showing page ${state.commentsPage} of comments.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        itemsIndexed(
+            state.comments,
+            key = { index, comment -> "comment-$index-${comment.id}-${comment.author}" },
+        ) { index, comment ->
+            Card(Modifier.fillMaxWidth().staggeredAppear(nextSlot())) {
+                Column(Modifier.padding(12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (comment.userId.isNotBlank()) {
+                                        Modifier.clickable { vm.openUser(comment.userId) }
+                                    } else Modifier,
+                                ),
+                        ) {
+                            Text(
+                                text = comment.author,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (comment.userId.isNotBlank()) {
+                                    MaterialTheme.colorScheme.primary
+                                } else MaterialTheme.colorScheme.onSurface,
+                            )
+                            val meta = listOfNotNull(
+                                comment.rank.takeIf { it.isNotBlank() },
+                                comment.time.takeIf { it.isNotBlank() },
+                            )
+                            if (meta.isNotEmpty()) {
+                                Text(
+                                    text = meta.joinToString("  ·  "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    if (comment.body.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = comment.body,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.comments.isNotEmpty() || state.commentsHasNext) {
+            item(key = "comments-footer") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (state.commentsLoading) {
+                        ExpressiveLoader(size = 18.dp)
+                    } else {
+                        TextButton(
+                            onClick = vm::loadMoreComments,
+                            enabled = state.commentsHasNext,
+                        ) {
+                            Text(
+                                if (state.commentsHasNext) "Load more comments"
+                                else "All comments loaded",
                             )
                         }
                     }

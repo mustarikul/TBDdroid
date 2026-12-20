@@ -14,12 +14,33 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** User-selectable appearance, persisted across launches. */
 enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
     DARK("Dark"),
+}
+
+/** Secondary screens opened over a tab or the profile (0.11.0 Personal shelf and reference hub). */
+sealed interface Overlay {
+    data object Bookmarks : Overlay
+    data object DownloadHistory : Overlay
+    data object Activity : Overlay
+    data object Notifications : Overlay
+    data object Requests : Overlay
+    data class RequestDetail(val id: String) : Overlay
+    data object Reseed : Overlay
+    data object Seedbonus : Overlay
+    data object BonusHistory : Overlay
+    data object BonusBreakdown : Overlay
+    data object Hnr : Overlay
+    data class Reference(val kind: Tbd.ReferenceKind) : Overlay
+    data class ReferenceArticle(val kind: Tbd.ReferenceKind, val url: String, val title: String) : Overlay
+    data object UserClasses : Overlay
+    data object Teams : Overlay
 }
 
 data class UiState(
@@ -138,6 +159,86 @@ data class UiState(
 
     // one-shot request for WRITE_EXTERNAL_STORAGE on Android 8/9
     val storagePermissionRequest: Boolean = false,
+
+    // ---- 0.11.0 "Personal" ----
+    val overlay: Overlay? = null,
+
+    // personal shelf
+    val bookmarks: BookmarksPage? = null,
+    val bookmarksLoading: Boolean = false,
+    val downloadHistory: List<DownloadHistoryItem> = emptyList(),
+    val downloadHistoryPage: Int = 1,
+    val downloadHistoryHasNext: Boolean = false,
+    val downloadHistoryLoading: Boolean = false,
+    val downloadHistoryQuery: String = "",
+    val recentItems: List<RecentItem> = emptyList(),
+
+    // full activity + tracker status
+    val activityInfo: ActivityInfo? = null,
+    val activityLoading: Boolean = false,
+    val trackerStatus: TrackerStatus? = null,
+    val trackerLoading: Boolean = false,
+
+    // notifications centre
+    val notifications: List<NotificationItem> = emptyList(),
+    val notificationsLoading: Boolean = false,
+    val notificationsQuery: String = "",
+    val notificationsMarking: Boolean = false,
+    val unreadCount: Int = 0,
+
+    // torrent comments (read only)
+    val comments: List<CommentItem> = emptyList(),
+    val commentsPage: Int = 1,
+    val commentsHasNext: Boolean = false,
+    val commentsTotal: Int? = null,
+    val commentsLoading: Boolean = false,
+
+    // requests & reseed requests
+    val requests: List<RequestItem> = emptyList(),
+    val requestCategories: List<Pair<String, String>> = emptyList(),
+    val requestPage: Int = 1,
+    val requestHasNext: Boolean = false,
+    val requestsLoading: Boolean = false,
+    val requestSort: Tbd.RequestSort = Tbd.RequestSort.REWARD,
+    val requestQuery: String = "",
+    val requestCategory: String = "",
+    val requestMineOnly: Boolean = false,
+    val requestDetail: RequestDetail? = null,
+    val requestDetailLoading: Boolean = false,
+    val reseedItems: List<ReseedRequest> = emptyList(),
+    val reseedPage: Int = 1,
+    val reseedHasNext: Boolean = false,
+    val reseedLoading: Boolean = false,
+
+    // seedbonus
+    val seedbonusInfo: SeedbonusPage? = null,
+    val seedbonusLoading: Boolean = false,
+    val bonusHistory: List<BonusHistoryItem> = emptyList(),
+    val bonusHistoryLoading: Boolean = false,
+    val bonusHistoryPage: Int = 1,
+    val bonusHistoryHasNext: Boolean = false,
+    val seedRates: List<SeedRate> = emptyList(),
+    val seedRatesLoading: Boolean = false,
+
+    // hit & run
+    val hnr: HnrPage? = null,
+    val hnrLoading: Boolean = false,
+
+    // reference hub
+    val referenceDoc: ReferenceDoc? = null,
+    val referenceLoading: Boolean = false,
+    val referenceQuery: String = "",
+    val referenceArticle: ReferenceSection? = null,
+    val referenceArticleLoading: Boolean = false,
+    val userClasses: List<UserClassInfo>? = null,
+    val userClassesLoading: Boolean = false,
+    val teams: List<TeamInfo>? = null,
+    val teamsLoading: Boolean = false,
+
+    // settings / update
+    val dataSaver: Boolean = false,
+    val updateInfo: UpdateInfo? = null,
+    val updateChecking: Boolean = false,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -175,6 +276,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .take(12),
+            dataSaver = prefs.getBoolean("data_saver", false),
+            recentItems = readRecentItems(),
         )
         if (session.hasSession()) {
             viewModelScope.launch {
@@ -253,6 +356,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadExclusives()
         loadHomeTorrents(reset = true)
         loadProfile()
+        refreshUnreadCount()
+        maybeCheckUpdate()
     }
 
     fun openAuth() {
@@ -713,6 +818,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             torrentDetail = null,
             torrentDetailId = id,
             torrentDetailLoading = true,
+            comments = emptyList(),
+            commentsPage = 1,
+            commentsHasNext = false,
+            commentsTotal = null,
+            commentsLoading = false,
             error = null,
         )
         viewModelScope.launch {
@@ -720,6 +830,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { detail ->
                     if (state.torrentDetailId != id) return@onSuccess
                     state = state.copy(torrentDetail = detail, torrentDetailLoading = false)
+                    rememberRecent(
+                        RecentItem(
+                            kind = RecentKind.TORRENT,
+                            id = id,
+                            title = detail.title,
+                            subtitle = detail.sections.firstOrNull()?.title.orEmpty(),
+                            url = Tbd.torrentDetailUrl(id),
+                        ),
+                    )
+                    loadComments(id, page = 1, reset = true)
                 }
                 .onFailure { failure ->
                     if (state.torrentDetailId != id) return@onFailure
@@ -739,6 +859,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             torrentDetail = null,
             torrentDetailId = "",
             torrentDetailLoading = false,
+            comments = emptyList(),
+            commentsPage = 1,
+            commentsHasNext = false,
+            commentsTotal = null,
+            commentsLoading = false,
         )
     }
 
@@ -888,6 +1013,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { topic ->
                     if (state.forumTopicId != id) return@onSuccess
                     state = state.copy(forumTopic = topic, forumTopicLoading = false)
+                    rememberRecent(
+                        RecentItem(
+                            kind = RecentKind.TOPIC,
+                            id = id,
+                            title = topic.title.ifBlank { title }.ifBlank { "Forum topic" },
+                            subtitle = "Forum topic",
+                            url = Tbd.forumTopicUrl(id),
+                        ),
+                    )
                 }
                 .onFailure { failure ->
                     if (state.forumTopicId != id) return@onFailure
@@ -1112,6 +1246,828 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(info = null, error = null)
     }
 
+    // ---------------------------------------------------------------- 0.11.0 personal shelf
+
+    fun openBookmarks() {
+        state = state.copy(overlay = Overlay.Bookmarks, showProfile = false, error = null)
+        loadBookmarks(force = true)
+    }
+
+    fun loadBookmarks(force: Boolean = false) {
+        if (state.bookmarksLoading) return
+        if (!force && state.bookmarks != null) return
+        state = state.copy(bookmarksLoading = true)
+        viewModelScope.launch {
+            runCatching { session.bookmarks() }
+                .onSuccess { page ->
+                    state = state.copy(bookmarks = page, bookmarksLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(bookmarksLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun openDownloadHistory() {
+        state = state.copy(overlay = Overlay.DownloadHistory, showProfile = false, error = null)
+        loadDownloadHistory(reset = true)
+    }
+
+    fun setDownloadHistoryQuery(query: String) {
+        state = state.copy(downloadHistoryQuery = query)
+    }
+
+    fun loadDownloadHistory(reset: Boolean = true) {
+        if (!reset && (state.downloadHistoryLoading || !state.downloadHistoryHasNext)) return
+        val page = if (reset) 1 else state.downloadHistoryPage + 1
+        val query = state.downloadHistoryQuery
+        state = state.copy(
+            downloadHistoryLoading = true,
+            downloadHistory = if (reset) emptyList() else state.downloadHistory,
+            downloadHistoryPage = if (reset) 1 else state.downloadHistoryPage,
+            downloadHistoryHasNext = if (reset) false else state.downloadHistoryHasNext,
+        )
+        viewModelScope.launch {
+            runCatching { session.downloadHistory(query, page) }
+                .onSuccess { result ->
+                    if (query != state.downloadHistoryQuery) return@onSuccess
+                    state = state.copy(
+                        downloadHistoryLoading = false,
+                        downloadHistory = if (reset) result.items
+                        else (state.downloadHistory + result.items).distinctBy { it.id },
+                        downloadHistoryPage = result.page,
+                        downloadHistoryHasNext = result.hasNext,
+                    )
+                }
+                .onFailure { failure ->
+                    state = state.copy(downloadHistoryLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun openRecentItem(item: RecentItem) {
+        when (item.kind) {
+            RecentKind.TORRENT -> openTorrent(item.id)
+            RecentKind.TOPIC -> openForumTopic(item.id, item.title)
+            RecentKind.MEDIA -> openMediaDetail(item.mediaKind, item.id)
+        }
+    }
+
+    private fun readRecentItems(): List<RecentItem> {
+        val raw = prefs.getString("recent_items", "").orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val json = array.optJSONObject(index) ?: return@mapNotNull null
+                val kind = runCatching { RecentKind.valueOf(json.optString("kind")) }.getOrNull()
+                    ?: return@mapNotNull null
+                val id = json.optString("id")
+                val title = json.optString("title")
+                if (id.isBlank() || title.isBlank()) return@mapNotNull null
+                RecentItem(
+                    kind = kind,
+                    id = id,
+                    title = title,
+                    subtitle = json.optString("subtitle"),
+                    mediaKind = runCatching { Tbd.MediaKind.valueOf(json.optString("mediaKind")) }
+                        .getOrDefault(Tbd.MediaKind.MOVIE),
+                    url = json.optString("url"),
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persistRecentItems(items: List<RecentItem>) {
+        runCatching {
+            val array = JSONArray()
+            items.forEach { item ->
+                array.put(
+                    JSONObject().apply {
+                        put("kind", item.kind.name)
+                        put("id", item.id)
+                        put("title", item.title)
+                        put("subtitle", item.subtitle)
+                        put("mediaKind", item.mediaKind.name)
+                        put("url", item.url)
+                    },
+                )
+            }
+            prefs.edit().putString("recent_items", array.toString()).apply()
+        }
+    }
+
+    private fun rememberRecent(item: RecentItem) {
+        val next = (listOf(item) + state.recentItems.filterNot {
+            it.kind == item.kind && it.id == item.id
+        }).take(24)
+        state = state.copy(recentItems = next)
+        persistRecentItems(next)
+    }
+
+    // ---------------------------------------------------------------- full activity
+
+    fun openActivity() {
+        state = state.copy(overlay = Overlay.Activity, showProfile = false, error = null)
+        loadActivityFull()
+    }
+
+    fun loadActivityFull() {
+        if (state.activityLoading) return
+        state = state.copy(activityLoading = true, trackerLoading = true)
+        viewModelScope.launch {
+            runCatching { session.account() }
+                .onSuccess { profile ->
+                    state = state.copy(
+                        activityInfo = profile.activity,
+                        activityLoading = false,
+                        profile = state.profile ?: profile,
+                    )
+                }
+                .onFailure { failure ->
+                    state = state.copy(activityLoading = false)
+                    report(failure)
+                }
+            val userId = state.profile?.userId.orEmpty()
+            runCatching { session.trackerStatus(userId) }
+                .onSuccess { status ->
+                    state = state.copy(trackerStatus = status, trackerLoading = false)
+                }
+                .onFailure {
+                    state = state.copy(trackerLoading = false)
+                }
+        }
+    }
+
+    // ---------------------------------------------------------------- notifications
+
+    fun openNotifications() {
+        state = state.copy(overlay = Overlay.Notifications, showProfile = false, error = null)
+        loadNotifications()
+    }
+
+    fun setNotificationsQuery(query: String) {
+        state = state.copy(notificationsQuery = query)
+    }
+
+    fun loadNotifications() {
+        if (state.notificationsLoading) return
+        val query = state.notificationsQuery
+        state = state.copy(notificationsLoading = true)
+        viewModelScope.launch {
+            runCatching { session.notifications(query) }
+                .onSuccess { items ->
+                    if (query != state.notificationsQuery) return@onSuccess
+                    state = state.copy(
+                        notifications = items,
+                        notificationsLoading = false,
+                        unreadCount = items.count { it.unread },
+                    )
+                }
+                .onFailure { failure ->
+                    state = state.copy(notificationsLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    private fun refreshUnreadCount() {
+        viewModelScope.launch {
+            runCatching { session.notifications("") }
+                .onSuccess { items ->
+                    val pageUnread = items.count { it.unread }
+                    val unread = if (pageUnread > 0) {
+                        pageUnread
+                    } else {
+                        runCatching { session.pendingNotifications() }.getOrNull() ?: 0
+                    }
+                    state = state.copy(
+                        unreadCount = unread,
+                        notifications = if (state.overlay == Overlay.Notifications) {
+                            items
+                        } else state.notifications,
+                    )
+                }
+        }
+    }
+
+    fun markAllNotificationsRead() {
+        if (state.notificationsMarking) return
+        val ids = state.notifications.map { it.id }
+        state = state.copy(
+            notificationsMarking = true,
+            unreadCount = 0,
+            notifications = state.notifications.map { it.copy(unread = false) },
+        )
+        viewModelScope.launch {
+            runCatching { session.markNotificationsRead(ids) }
+                .onSuccess { ok ->
+                    state = state.copy(notificationsMarking = false)
+                    if (ok) {
+                        state = state.copy(info = "All notifications marked as read.")
+                    } else {
+                        state = state.copy(error = "The site did not confirm marking notifications as read.")
+                    }
+                }
+                .onFailure { failure ->
+                    state = state.copy(notificationsMarking = false)
+                    report(failure)
+                }
+        }
+    }
+
+    // ---------------------------------------------------------------- torrent comments (read only)
+
+    private fun loadComments(torrentId: String, page: Int, reset: Boolean) {
+        if (state.torrentDetailId != torrentId) return
+        if (!reset && (state.commentsLoading || !state.commentsHasNext)) return
+        if (reset && state.commentsLoading) return
+        state = state.copy(
+            commentsLoading = true,
+            comments = if (reset) emptyList() else state.comments,
+            commentsPage = if (reset) 1 else state.commentsPage,
+            commentsHasNext = if (reset) false else state.commentsHasNext,
+        )
+        viewModelScope.launch {
+            runCatching { session.comments(torrentId, page) }
+                .onSuccess { result ->
+                    if (state.torrentDetailId != torrentId) return@onSuccess
+                    state = state.copy(
+                        commentsLoading = false,
+                        comments = if (reset) result.items else (state.comments + result.items)
+                            .distinctBy { it.id + "|" + it.author + "|" + it.body.take(60) },
+                        commentsPage = result.page,
+                        commentsHasNext = result.hasNext,
+                        commentsTotal = result.total,
+                    )
+                }
+                .onFailure { failure ->
+                    if (state.torrentDetailId != torrentId) return@onFailure
+                    state = state.copy(commentsLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun loadMoreComments() {
+        val id = state.torrentDetailId
+        if (id.isNotBlank() && state.commentsHasNext && !state.commentsLoading) {
+            loadComments(id, state.commentsPage + 1, reset = false)
+        }
+    }
+
+    fun retryComments() {
+        val id = state.torrentDetailId
+        if (id.isNotBlank() && !state.commentsLoading) loadComments(id, 1, reset = true)
+    }
+
+    // ---------------------------------------------------------------- requests
+
+    fun openRequests() {
+        state = state.copy(overlay = Overlay.Requests, showProfile = false, error = null)
+        loadRequests(reset = true)
+    }
+
+    fun setRequestSort(sort: Tbd.RequestSort) {
+        if (state.requestSort == sort) return
+        state = state.copy(requestSort = sort)
+        loadRequests(reset = true)
+    }
+
+    fun setRequestQuery(query: String) {
+        state = state.copy(requestQuery = query)
+    }
+
+    fun setRequestCategory(category: String) {
+        if (state.requestCategory == category) return
+        state = state.copy(requestCategory = category)
+        loadRequests(reset = true)
+    }
+
+    fun toggleRequestMine() {
+        state = state.copy(requestMineOnly = !state.requestMineOnly)
+        loadRequests(reset = true)
+    }
+
+    fun loadRequests(reset: Boolean = true) {
+        if (!reset && (state.requestsLoading || !state.requestHasNext)) return
+        val page = if (reset) 1 else state.requestPage + 1
+        val mine = if (state.requestMineOnly) state.profile?.userId.orEmpty() else ""
+        state = state.copy(
+            requestsLoading = true,
+            requests = if (reset) emptyList() else state.requests,
+            requestPage = if (reset) 1 else state.requestPage,
+            requestHasNext = if (reset) false else state.requestHasNext,
+        )
+        viewModelScope.launch {
+            runCatching {
+                session.requests(
+                    sort = state.requestSort,
+                    query = state.requestQuery,
+                    category = state.requestCategory,
+                    mineUserId = mine,
+                    page = page,
+                )
+            }
+                .onSuccess { result ->
+                    state = state.copy(
+                        requestsLoading = false,
+                        requests = if (reset) result.items
+                        else (state.requests + result.items).distinctBy { it.id },
+                        requestPage = result.page,
+                        requestHasNext = result.hasNext,
+                        requestCategories = if (result.categories.isNotEmpty()) {
+                            result.categories
+                        } else state.requestCategories,
+                    )
+                }
+                .onFailure { failure ->
+                    state = state.copy(requestsLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun openRequestDetail(id: String) {
+        state = state.copy(
+            overlay = Overlay.RequestDetail(id),
+            requestDetail = null,
+            requestDetailLoading = true,
+            error = null,
+        )
+        viewModelScope.launch {
+            runCatching { session.requestDetail(id) }
+                .onSuccess { detail ->
+                    if ((state.overlay as? Overlay.RequestDetail)?.id != id) return@onSuccess
+                    state = state.copy(requestDetail = detail, requestDetailLoading = false)
+                }
+                .onFailure { failure ->
+                    if ((state.overlay as? Overlay.RequestDetail)?.id != id) return@onFailure
+                    state = state.copy(requestDetailLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun retryRequestDetail() {
+        val overlay = state.overlay as? Overlay.RequestDetail ?: return
+        if (!state.requestDetailLoading) openRequestDetail(overlay.id)
+    }
+
+    fun openReseed() {
+        state = state.copy(overlay = Overlay.Reseed, showProfile = false, error = null)
+        loadReseed(reset = true)
+    }
+
+    fun loadReseed(reset: Boolean = true) {
+        if (!reset && (state.reseedLoading || !state.reseedHasNext)) return
+        val page = if (reset) 1 else state.reseedPage + 1
+        state = state.copy(
+            reseedLoading = true,
+            reseedItems = if (reset) emptyList() else state.reseedItems,
+            reseedPage = if (reset) 1 else state.reseedPage,
+            reseedHasNext = if (reset) false else state.reseedHasNext,
+        )
+        viewModelScope.launch {
+            runCatching { session.reseedRequests(page) }
+                .onSuccess { result ->
+                    state = state.copy(
+                        reseedLoading = false,
+                        reseedItems = if (reset) result.items
+                        else (state.reseedItems + result.items).distinctBy { it.torrentId },
+                        reseedPage = result.page,
+                        reseedHasNext = result.hasNext,
+                    )
+                }
+                .onFailure { failure ->
+                    state = state.copy(reseedLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    // ---------------------------------------------------------------- seedbonus
+
+    fun openSeedbonus() {
+        state = state.copy(overlay = Overlay.Seedbonus, showProfile = false, error = null)
+        loadSeedbonus()
+    }
+
+    fun loadSeedbonus() {
+        if (state.seedbonusLoading) return
+        state = state.copy(seedbonusLoading = true)
+        viewModelScope.launch {
+            runCatching { session.seedbonus() }
+                .onSuccess { info ->
+                    state = state.copy(seedbonusInfo = info, seedbonusLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(seedbonusLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun openBonusHistory() {
+        state = state.copy(overlay = Overlay.BonusHistory, error = null)
+        loadBonusHistory(reset = true)
+    }
+
+    fun loadBonusHistory(reset: Boolean = true) {
+        if (!reset && (state.bonusHistoryLoading || !state.bonusHistoryHasNext)) return
+        val page = if (reset) 1 else state.bonusHistoryPage + 1
+        state = state.copy(
+            bonusHistoryLoading = true,
+            bonusHistory = if (reset) emptyList() else state.bonusHistory,
+            bonusHistoryPage = if (reset) 1 else state.bonusHistoryPage,
+            bonusHistoryHasNext = if (reset) false else state.bonusHistoryHasNext,
+        )
+        viewModelScope.launch {
+            runCatching { session.seedbonusHistory(page) }
+                .onSuccess { items ->
+                    state = state.copy(
+                        bonusHistoryLoading = false,
+                        bonusHistory = if (reset) items else (state.bonusHistory + items)
+                            .distinctBy { it.date + "|" + it.type + "|" + it.points + "|" + it.effect },
+                        bonusHistoryPage = page,
+                        bonusHistoryHasNext = items.isNotEmpty(),
+                    )
+                }
+                .onFailure { failure ->
+                    state = state.copy(bonusHistoryLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun openBonusBreakdown() {
+        state = state.copy(overlay = Overlay.BonusBreakdown, error = null)
+        loadBonusBreakdown()
+    }
+
+    fun loadBonusBreakdown() {
+        if (state.seedRatesLoading) return
+        state = state.copy(seedRatesLoading = true)
+        viewModelScope.launch {
+            runCatching { session.seedbonusBreakdown() }
+                .onSuccess { rates ->
+                    state = state.copy(seedRates = rates, seedRatesLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(seedRatesLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    // ---------------------------------------------------------------- hit & run
+
+    fun openHnr() {
+        state = state.copy(overlay = Overlay.Hnr, showProfile = false, error = null)
+        loadHnr()
+    }
+
+    fun loadHnr() {
+        if (state.hnrLoading) return
+        state = state.copy(hnrLoading = true)
+        viewModelScope.launch {
+            runCatching { session.hnr() }
+                .onSuccess { page ->
+                    state = state.copy(hnr = page, hnrLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(hnrLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    // ---------------------------------------------------------------- reference hub
+
+    fun openReference(kind: Tbd.ReferenceKind) {
+        state = state.copy(
+            overlay = Overlay.Reference(kind),
+            showProfile = false,
+            referenceQuery = "",
+            referenceDoc = readCachedReference(kind),
+            referenceLoading = false,
+            error = null,
+        )
+        loadReference(kind)
+    }
+
+    fun setReferenceQuery(query: String) {
+        state = state.copy(referenceQuery = query)
+    }
+
+    fun retryReference() {
+        val overlay = state.overlay as? Overlay.Reference ?: return
+        loadReference(overlay.kind)
+    }
+
+    private fun loadReference(kind: Tbd.ReferenceKind) {
+        state = state.copy(referenceLoading = true, error = null)
+        viewModelScope.launch {
+            runCatching { session.reference(kind) }
+                .onSuccess { doc ->
+                    cacheReference(kind, doc)
+                    if (state.overlay == Overlay.Reference(kind)) {
+                        state = state.copy(referenceDoc = doc, referenceLoading = false)
+                    } else {
+                        state = state.copy(referenceLoading = false)
+                    }
+                }
+                .onFailure { failure ->
+                    val cached = readCachedReference(kind)
+                    if (state.overlay == Overlay.Reference(kind)) {
+                        state = if (cached != null) {
+                            state.copy(
+                                referenceDoc = cached,
+                                referenceLoading = false,
+                                error = "Showing saved copy — could not refresh (${failure.message ?: "offline"}).",
+                            )
+                        } else {
+                            state.copy(referenceLoading = false)
+                        }
+                    } else {
+                        state = state.copy(referenceLoading = false)
+                    }
+                    if (cached == null) report(failure)
+                }
+        }
+    }
+
+    fun openReferenceArticle(
+        kind: Tbd.ReferenceKind,
+        url: String,
+        title: String,
+        inlineBody: String = "",
+    ) {
+        state = state.copy(
+            overlay = Overlay.ReferenceArticle(kind, url, title),
+            error = null,
+            referenceArticleLoading = false,
+            referenceArticle = null,
+        )
+        if (url.isBlank()) {
+            state = state.copy(
+                referenceArticle = ReferenceSection(
+                    id = "inline",
+                    title = title,
+                    body = inlineBody,
+                    url = "",
+                ),
+            )
+            return
+        }
+        loadReferenceArticle(kind, url, title)
+    }
+
+    private fun loadReferenceArticle(kind: Tbd.ReferenceKind, url: String, title: String) {
+        val cached = readCachedReferenceArticle(url, title)
+        state = state.copy(referenceArticle = cached, referenceArticleLoading = true, error = null)
+        viewModelScope.launch {
+            runCatching { session.referenceArticle(url, title) }
+                .onSuccess { (resolvedTitle, body) ->
+                    cacheReferenceArticle(url, resolvedTitle, body)
+                    if ((state.overlay as? Overlay.ReferenceArticle)?.url == url) {
+                        state = state.copy(
+                            referenceArticle = ReferenceSection(
+                                id = url,
+                                title = resolvedTitle,
+                                body = body,
+                                url = url,
+                            ),
+                            referenceArticleLoading = false,
+                        )
+                    }
+                }
+                .onFailure { failure ->
+                    if ((state.overlay as? Overlay.ReferenceArticle)?.url == url) {
+                        state = if (cached != null) {
+                            state.copy(
+                                referenceArticle = cached,
+                                referenceArticleLoading = false,
+                                error = "Showing saved copy — could not refresh (${failure.message ?: "offline"}).",
+                            )
+                        } else {
+                            state.copy(referenceArticleLoading = false)
+                        }
+                    }
+                    if (cached == null) report(failure)
+                }
+        }
+    }
+
+    fun retryReferenceArticle() {
+        val overlay = state.overlay as? Overlay.ReferenceArticle ?: return
+        if (overlay.url.isNotBlank() && !state.referenceArticleLoading) {
+            loadReferenceArticle(overlay.kind, overlay.url, overlay.title)
+        }
+    }
+
+    private fun cacheReference(kind: Tbd.ReferenceKind, doc: ReferenceDoc) {
+        runCatching {
+            val array = JSONArray()
+            doc.sections.forEach { section ->
+                array.put(
+                    JSONObject().apply {
+                        put("id", section.id)
+                        put("title", section.title)
+                        put("body", section.body)
+                        put("url", section.url)
+                    },
+                )
+            }
+            val json = JSONObject().apply {
+                put("title", doc.title)
+                put("sections", array)
+            }
+            prefs.edit().putString("ref_cache_${kind.name}", json.toString()).apply()
+        }
+    }
+
+    private fun readCachedReference(kind: Tbd.ReferenceKind): ReferenceDoc? =
+        runCatching {
+            val raw = prefs.getString("ref_cache_${kind.name}", "").orEmpty()
+            if (raw.isBlank()) return null
+            val json = JSONObject(raw)
+            val array = json.optJSONArray("sections") ?: JSONArray()
+            val sections = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val title = item.optString("title")
+                if (title.isBlank()) return@mapNotNull null
+                ReferenceSection(
+                    id = item.optString("id"),
+                    title = title,
+                    body = item.optString("body"),
+                    url = item.optString("url"),
+                )
+            }
+            if (sections.isEmpty()) null
+            else ReferenceDoc(title = json.optString("title"), sections = sections)
+        }.getOrNull()
+
+    private fun cacheReferenceArticle(url: String, title: String, body: String) {
+        runCatching {
+            val json = JSONObject().apply {
+                put("title", title)
+                put("body", body)
+            }
+            prefs.edit().putString("ref_cache_article_${url.hashCode()}", json.toString()).apply()
+        }
+    }
+
+    private fun readCachedReferenceArticle(url: String, fallbackTitle: String): ReferenceSection? =
+        runCatching {
+            val raw = prefs.getString("ref_cache_article_${url.hashCode()}", "").orEmpty()
+            if (raw.isBlank()) return null
+            val json = JSONObject(raw)
+            val body = json.optString("body")
+            if (body.isBlank()) return null
+            ReferenceSection(
+                id = url,
+                title = json.optString("title").ifBlank { fallbackTitle },
+                body = body,
+                url = url,
+            )
+        }.getOrNull()
+
+    fun openUserClasses() {
+        state = state.copy(overlay = Overlay.UserClasses, showProfile = false, error = null)
+        loadUserClasses()
+    }
+
+    fun loadUserClasses() {
+        if (state.userClassesLoading) return
+        state = state.copy(userClassesLoading = true)
+        viewModelScope.launch {
+            runCatching { session.userClasses() }
+                .onSuccess { classes ->
+                    state = state.copy(userClasses = classes, userClassesLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(userClassesLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun openTeams() {
+        state = state.copy(overlay = Overlay.Teams, showProfile = false, error = null)
+        loadTeams()
+    }
+
+    fun loadTeams() {
+        if (state.teamsLoading) return
+        state = state.copy(teamsLoading = true)
+        viewModelScope.launch {
+            runCatching { session.teams() }
+                .onSuccess { teams ->
+                    state = state.copy(teams = teams, teamsLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(teamsLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun closeOverlay() {
+        when (val overlay = state.overlay) {
+            is Overlay.ReferenceArticle -> {
+                state = state.copy(
+                    overlay = Overlay.Reference(overlay.kind),
+                    referenceArticle = null,
+                    referenceArticleLoading = false,
+                    error = null,
+                )
+            }
+            is Overlay.RequestDetail -> {
+                state = state.copy(
+                    overlay = Overlay.Requests,
+                    requestDetail = null,
+                    requestDetailLoading = false,
+                    error = null,
+                )
+            }
+            else -> {
+                state = state.copy(overlay = null, error = null)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- settings & updates
+
+    fun setDataSaver(enabled: Boolean) {
+        if (state.dataSaver == enabled) return
+        state = state.copy(dataSaver = enabled)
+        prefs.edit().putBoolean("data_saver", enabled).apply()
+    }
+
+    fun clearLocalData() {
+        val editor = prefs.edit()
+        editor.remove("recent_items")
+        prefs.all.keys.filter { it.startsWith("ref_cache_") }.forEach { editor.remove(it) }
+        editor.apply()
+        state = state.copy(
+            recentItems = emptyList(),
+            info = "Local data cleared: recently viewed and cached reference pages.",
+        )
+    }
+
+    fun checkForUpdates() = maybeCheckUpdate(force = true)
+
+    private fun maybeCheckUpdate(force: Boolean = false) {
+        if (state.updateChecking) return
+        val now = System.currentTimeMillis()
+        val last = prefs.getLong("last_update_check", 0L)
+        if (!force && last > 0L && now - last < 24L * 60 * 60 * 1000) return
+        state = state.copy(updateChecking = true)
+        viewModelScope.launch {
+            val release = runCatching { session.latestRelease() }.getOrNull()
+            if (release != null) {
+                prefs.edit().putLong("last_update_check", now).apply()
+                val dismissed = prefs.getString("dismissed_update", "").orEmpty()
+                val newer = isNewerVersion(release.version, BuildConfig.VERSION_NAME)
+                state = state.copy(
+                    updateChecking = false,
+                    updateInfo = if (newer && dismissed != release.version) release else null,
+                )
+                if (force && !newer) {
+                    state = state.copy(info = "TBDdroid ${BuildConfig.VERSION_NAME} is up to date.")
+                }
+            } else {
+                state = state.copy(updateChecking = false)
+                if (force) state = state.copy(error = "Could not check for updates right now.")
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        state.updateInfo?.let { release ->
+            prefs.edit().putString("dismissed_update", release.version).apply()
+        }
+        state = state.copy(updateInfo = null)
+    }
+
+    private fun isNewerVersion(candidate: String, current: String): Boolean {
+        val a = candidate.trim().removePrefix("v").removePrefix("V").substringBefore('-')
+            .split('.').mapNotNull { it.toIntOrNull() }
+        val b = current.trim().removePrefix("v").removePrefix("V").substringBefore('-')
+            .split('.').mapNotNull { it.toIntOrNull() }
+        if (a.isEmpty()) return false
+        for (index in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrElse(index) { 0 }
+            val y = b.getOrElse(index) { 0 }
+            if (x != y) return x > y
+        }
+        return false
+    }
+
+
     // ---------------------------------------------------------------- helpers
 
     /**
@@ -1150,6 +2106,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     forumId = "",
                     forumTopicId = "",
                     showProfile = false,
+                    overlay = null,
+                    comments = emptyList(),
+                    commentsLoading = false,
                 )
             }
         }

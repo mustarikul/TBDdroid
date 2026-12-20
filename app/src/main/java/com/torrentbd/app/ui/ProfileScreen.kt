@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.torrentbd.app.MainViewModel
+import com.torrentbd.app.RecentKind
 import com.torrentbd.app.TbdImages
 import com.torrentbd.app.UiState
 import com.torrentbd.app.UserProfile
@@ -110,6 +111,158 @@ private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewMod
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(Modifier.staggeredAppear(1)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "You",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "Your bookmarks, history, activity and site reference — all read-only.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProfileShortcut(
+                            title = "Bookmarks",
+                            subtitle = "Torrents & topics",
+                            modifier = Modifier.weight(1f),
+                            onClick = vm::openBookmarks,
+                        )
+                        ProfileShortcut(
+                            title = "Download history",
+                            subtitle = "Past downloads",
+                            modifier = Modifier.weight(1f),
+                            onClick = vm::openDownloadHistory,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProfileShortcut(
+                            title = "Activity",
+                            subtitle = "Stats & tracker",
+                            modifier = Modifier.weight(1f),
+                            onClick = vm::openActivity,
+                        )
+                        ProfileShortcut(
+                            title = "Notifications",
+                            subtitle = "Site alerts",
+                            badge = if (state.unreadCount > 0) state.unreadCount.toString() else "",
+                            modifier = Modifier.weight(1f),
+                            onClick = vm::openNotifications,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProfileShortcut(
+                            title = "Requests",
+                            subtitle = "Community requests",
+                            modifier = Modifier.weight(1f),
+                            onClick = vm::openRequests,
+                        )
+                        ProfileShortcut(
+                            title = "Reseed requests",
+                            subtitle = "Help seed back",
+                            modifier = Modifier.weight(1f),
+                            onClick = vm::openReseed,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProfileShortcut(
+                            title = "Seedbonus",
+                            subtitle = "Balance & shop",
+                            modifier = Modifier.weight(1f),
+                            onClick = vm::openSeedbonus,
+                        )
+                        ProfileShortcut(
+                            title = "Hit & run",
+                            subtitle = "Seed To Go",
+                            modifier = Modifier.weight(1f),
+                            onClick = vm::openHnr,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProfileShortcut(
+                            title = "Rules",
+                            subtitle = "Saved offline",
+                            modifier = Modifier.weight(1f),
+                            onClick = { vm.openReference(com.torrentbd.app.Tbd.ReferenceKind.RULES) },
+                        )
+                        ProfileShortcut(
+                            title = "FAQ",
+                            subtitle = "Searchable",
+                            modifier = Modifier.weight(1f),
+                            onClick = { vm.openReference(com.torrentbd.app.Tbd.ReferenceKind.FAQ) },
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProfileShortcut(
+                            title = "User classes",
+                            subtitle = "Ranks & perks",
+                            modifier = Modifier.weight(1f),
+                            onClick = vm::openUserClasses,
+                        )
+                        ProfileShortcut(
+                            title = "Teams",
+                            subtitle = "Release groups",
+                            modifier = Modifier.weight(1f),
+                            onClick = vm::openTeams,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.recentItems.isNotEmpty()) {
+            item {
+                Card(Modifier.staggeredAppear(2)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Recently viewed",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        state.recentItems.take(8).forEach { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .bouncyClickable { vm.openRecentItem(item) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 2,
+                                    )
+                                    if (item.subtitle.isNotBlank()) {
+                                        Text(
+                                            text = item.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Badge(
+                                    text = if (item.kind == RecentKind.TORRENT) "Torrent" else "Topic",
+                                    container = MaterialTheme.colorScheme.secondaryContainer,
+                                )
+                            }
                         }
                     }
                 }
@@ -260,6 +413,54 @@ private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewMod
 }
 
 @Composable
+private fun ProfileShortcut(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    badge: String = "",
+    onClick: () -> Unit,
+) {
+    Card(
+        modifier
+            .bouncyClickable(onClick = onClick),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+                if (badge.isNotBlank()) {
+                    Spacer(Modifier.width(4.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.error)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text = if (badge.length > 2) "99+" else badge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onError,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ActivityCounter(
     label: String,
     value: Int,
@@ -297,7 +498,7 @@ fun ProfileAvatar(url: String, size: Int, modifier: Modifier = Modifier) {
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
-        if (url.isNotBlank()) {
+        if (url.isNotBlank() && !LocalDataSaver.current) {
             AsyncImage(
                 model = ImageRequest.Builder(context).data(url).crossfade(true).build(),
                 imageLoader = TbdImages.loader(context),
