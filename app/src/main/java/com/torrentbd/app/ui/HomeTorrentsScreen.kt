@@ -1,7 +1,6 @@
 package com.torrentbd.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -10,29 +9,38 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.torrentbd.app.MainViewModel
 import com.torrentbd.app.Tbd
 import com.torrentbd.app.UiState
 
 /**
- * The Torrents tab mirrors the website's own home-page block: All / Staff Picks / Trending,
- * category filters and a paged list. Search is available in its own tab.
+ * The middle tab of the app: a Browse hub with a Torrents / Movies / TV switch.
+ * Torrents mirrors the website's home block (sort chips, categories, toggle filters,
+ * name filter and paging); Movies and TV open the Discover catalogues.
  */
 @Composable
 fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
@@ -40,17 +48,37 @@ fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 2.dp)
-                .staggeredAppear(),
+                .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = "Torrents",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+            FilterChip(
+                selected = state.hubTab == 0,
+                onClick = { vm.selectHubTab(0) },
+                label = { Text("Torrents") },
+            )
+            FilterChip(
+                selected = state.hubTab == 1,
+                onClick = { vm.selectHubTab(1) },
+                label = { Text("Movies") },
+            )
+            FilterChip(
+                selected = state.hubTab == 2,
+                onClick = { vm.selectHubTab(2) },
+                label = { Text("TV") },
             )
         }
 
+        when (state.hubTab) {
+            1, 2 -> DiscoverSection(state, vm)
+            else -> TorrentsHub(state, vm)
+        }
+    }
+}
+
+@Composable
+private fun TorrentsHub(state: UiState, vm: MainViewModel) {
+    Column(Modifier.fillMaxSize()) {
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -86,7 +114,77 @@ fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = state.homeFreeleech,
+                onClick = vm::toggleHomeFreeleech,
+                label = { Text("Freeleech") },
+            )
+            FilterChip(
+                selected = state.homeInternal,
+                onClick = vm::toggleHomeInternal,
+                label = { Text("Internal") },
+            )
+            FilterChip(
+                selected = state.homeActive,
+                onClick = vm::toggleHomeActive,
+                label = { Text("Active") },
+            )
+        }
+
+        OutlinedTextField(
+            value = state.homeQuery,
+            onValueChange = vm::setHomeQuery,
+            placeholder = { Text("Filter by name") },
+            singleLine = true,
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = {
+                if (state.homeQuery.isNotBlank()) {
+                    IconButton(onClick = { vm.setHomeQuery("") }) {
+                        Icon(Icons.Default.Clear, contentDescription = "Clear name filter")
+                    }
+                }
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { vm.loadHomeTorrents(reset = true) }),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = listOfNotNull(
+                    state.homeFilter.label,
+                    state.homeCategories.takeIf { it.isNotEmpty() }
+                        ?.joinToString(", "),
+                ).joinToString("  ·  "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (state.homeCategories.isNotEmpty() || state.homeQuery.isNotBlank() ||
+                state.homeFreeleech || state.homeInternal || state.homeActive ||
+                state.homeFilter != Tbd.HomeFilter.ALL
+            ) {
+                TextButton(onClick = vm::clearHomeFilters) { Text("Clear all") }
+            }
+        }
+
+        Spacer(Modifier.height(2.dp))
 
         when {
             state.homeLoading && state.homeTorrents.isEmpty() -> {
@@ -134,7 +232,10 @@ fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
                             }
                         }
                     }
-                    itemsIndexed(state.homeTorrents, key = { _, torrent -> torrent.id }) { index, torrent ->
+                    itemsIndexed(
+                        state.homeTorrents,
+                        key = { _, torrent -> torrent.id },
+                    ) { index, torrent ->
                         TorrentResultCard(
                             torrent = torrent,
                             enabled = !state.busy,

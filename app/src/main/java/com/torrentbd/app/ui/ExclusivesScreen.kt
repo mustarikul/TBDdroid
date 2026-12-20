@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -90,6 +91,7 @@ fun ExclusivesScreen(state: UiState, vm: MainViewModel) {
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.weight(1f))
+                    TextButton(onClick = { vm.openFeatured(false) }) { Text("Featured archive") }
                     AnimatedContent(
                         targetState = "${pagerState.currentPage + 1} / ${items.size}",
                         transitionSpec = {

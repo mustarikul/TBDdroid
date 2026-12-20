@@ -1,7 +1,13 @@
 package com.torrentbd.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,23 +21,52 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import com.torrentbd.app.TbdImages
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,6 +112,9 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
     }
     var slot = 0
     fun nextSlot(): Int = slot++
+    val uri = LocalUriHandler.current
+    val clipboard = LocalClipboardManager.current
+    var viewerIndex by remember { mutableStateOf<Int?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -111,7 +149,7 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
                             url = detail.imdbUrl,
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = { vm.download(detail.downloadId, detail.title) },
                         enabled = !state.busy,
@@ -123,6 +161,65 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
                         }
                         Spacer(Modifier.width(8.dp))
                         Text(if (downloading) "Working…" else "Download .torrent")
+                    }
+                    if (detail.trailerUrl.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { runCatching { uri.openUri(detail.trailerUrl) } },
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Play trailer")
+                        }
+                    }
+                }
+            }
+        }
+
+        detail.uploader?.let { uploader ->
+            item(key = "uploader") {
+                DetailCard(title = "Uploaded by", slot = nextSlot()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (uploader.userId.isNotBlank() && !uploader.anonymous) {
+                                        Modifier.clickable { vm.openUser(uploader.userId) }
+                                    } else Modifier,
+                                ),
+                        ) {
+                            Text(
+                                text = uploader.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (uploader.userId.isNotBlank() && !uploader.anonymous) {
+                                    MaterialTheme.colorScheme.primary
+                                } else MaterialTheme.colorScheme.onSurface,
+                            )
+                            val meta = listOfNotNull(
+                                uploader.rank.takeIf { it.isNotBlank() },
+                                uploader.reputation.takeIf { it.isNotBlank() }
+                                    ?.let { "Reputation $it" },
+                            )
+                            if (meta.isNotEmpty()) {
+                                Text(
+                                    text = meta.joinToString("  ·  "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    if (uploader.badges.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(uploader.badges) { badge ->
+                                Badge(badge, MaterialTheme.colorScheme.secondaryContainer)
+                            }
+                        }
                     }
                 }
             }
@@ -136,10 +233,16 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         items(detail.ratings) { (label, value) ->
+                            val link = detail.ratingLinks[label].orEmpty()
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = MaterialTheme.colorScheme.secondaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable(enabled = link.isNotBlank()) {
+                                        runCatching { uri.openUri(link) }
+                                    },
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -188,7 +291,13 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
 
         if (detail.description.isNotBlank()) {
             item(key = "description") {
-                DetailCard(title = "Description", slot = nextSlot()) {
+                DetailCard(
+                    title = "Description",
+                    slot = nextSlot(),
+                    action = {
+                        CopyButton(onClick = { clipboard.setText(AnnotatedString(detail.description)) })
+                    },
+                ) {
                     Text(
                         text = detail.description,
                         style = MaterialTheme.typography.bodySmall,
@@ -209,9 +318,30 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
 
         items(detail.mediaInfo.size, key = { "media-$it" }) { index ->
             val section = detail.mediaInfo[index]
-            DetailCard(title = section.title, slot = nextSlot()) {
-                section.rows.forEach { (label, value) ->
-                    DetailRow(label = label, value = value)
+            var expanded by remember(section.title) { mutableStateOf(true) }
+            val plain = buildString {
+                appendLine(section.title)
+                section.rows.forEach { (label, value) -> appendLine("$label: $value") }
+            }.trim()
+            DetailCard(
+                title = section.title,
+                slot = nextSlot(),
+                action = {
+                    CopyButton(onClick = { clipboard.setText(AnnotatedString(plain)) })
+                    IconButton(onClick = { expanded = !expanded }) {
+                        Icon(
+                            if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (expanded) "Collapse" else "Expand",
+                        )
+                    }
+                },
+            ) {
+                AnimatedVisibility(visible = expanded) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        section.rows.forEach { (label, value) ->
+                            DetailRow(label = label, value = value)
+                        }
+                    }
                 }
             }
         }
@@ -223,15 +353,14 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        items(detail.screenshots) { url ->
-                            val uri = LocalUriHandler.current
+                        itemsIndexed(detail.screenshots) { index, url ->
                             PosterImage(
                                 url = url,
                                 modifier = Modifier
                                     .width(200.dp)
                                     .aspectRatio(16f / 9f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .clickable { runCatching { uri.openUri(url) } },
+                                    .clickable { viewerIndex = index },
                                 contentDescription = "Screenshot",
                             )
                         }
@@ -275,6 +404,112 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
             }
         }
     }
+
+    viewerIndex?.let { index ->
+        if (detail.screenshots.isNotEmpty()) {
+            ScreenshotViewer(
+                urls = detail.screenshots,
+                initialIndex = index.coerceIn(0, detail.screenshots.lastIndex),
+                onDismiss = { viewerIndex = null },
+                onSave = vm::saveImage,
+            )
+        }
+    }
+}
+
+/** Full-screen screenshot pager with pinch zoom and a save button. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ScreenshotViewer(
+    urls: List<String>,
+    initialIndex: Int,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    val pagerState = rememberPagerState(initialPage = initialIndex, pageCount = { urls.size })
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+        scale = (scale * zoomChange).coerceIn(1f, 5f)
+        offset = if (scale > 1f) offset + panChange else Offset.Zero
+    }
+    LaunchedEffect(pagerState.currentPage) {
+        scale = 1f
+        offset = Offset.Zero
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .clickable(onClick = onDismiss),
+            contentAlignment = Alignment.Center,
+        ) {
+            HorizontalPager(state = pagerState, modifier = Modifier.fillMaxSize()) { page ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                        .transformable(transformState),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    AsyncImage(
+                        model = urls[page],
+                        imageLoader = TbdImages.loader(context),
+                        contentDescription = "Screenshot ${page + 1}",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = offset.x
+                                translationY = offset.y
+                            },
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = Color.Black.copy(alpha = 0.55f),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "${pagerState.currentPage + 1} / ${urls.size}",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                        )
+                        IconButton(onClick = { onSave(urls[pagerState.currentPage]) }) {
+                            Icon(Icons.Default.SaveAlt, contentDescription = "Save image", tint = Color.White)
+                        }
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CopyButton(onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.width(15.dp))
+        Spacer(Modifier.width(4.dp))
+        Text("Copy")
+    }
 }
 
 @Composable
@@ -313,6 +548,7 @@ private fun ImdbRatingBadge(rating: String, url: String) {
 private fun DetailCard(
     title: String,
     slot: Int,
+    action: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     Card(Modifier.staggeredAppear(slot)) {
@@ -322,12 +558,19 @@ private fun DetailCard(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                action?.invoke()
+            }
             content()
         }
     }
