@@ -1,10 +1,11 @@
 # TBDdroid
 
-An unofficial, personal Android client for browsing TorrentBD: the Exclusives showcase, the
-home-page Torrents feed, search, torrent details, your live Activity, the forums, and
-downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
+An unofficial, personal Android client for browsing TorrentBD: the Exclusives showcase, a
+Browse hub with the home-page Torrents feed plus Movies & TV discovery, read-only watchlists,
+the featured-torrents archive, scoped search, rich torrent details, your live Activity, the
+forums, and downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.9.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.10.0 “Browse” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
 
 ## Features
 
@@ -25,27 +26,51 @@ Version 0.9.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34
   screens never jump down and up while loading.
 - Rounded Material 3 shape roles and a matching teal light/dark fallback palette
 - **Exclusives** tab: the home page's showcase as a swipeable card deck, with poster, size and
-  seeder/leecher/completed counts
-- **Torrents** tab: the same feed as the website's home-page Torrents block — All / Staff Picks /
-  Trending, category filters, and paging; search lives in its own tab
-- **Search** tab: `ajsearch.php` with category, sort and freeleech/internal/active filters
+  seeder/leecher/completed counts, plus a shortcut to the **Featured Torrents** archive
+  (`featured-torrents.php`: current queue and `?previous=1` history)
+- **Browse hub** (middle tab, segmented Torrents | Movies | TV):
+  - **Torrents**: the website's home-page feed with sort chips (All, Staff Picks, Top-rated,
+    Trending Weekly / Monthly / Quarterly / Yearly), multi-select categories, Freeleech /
+    Internal / Active toggles, a name filter, paging and the direct `.torrent` button
+  - **Movies & TV (Discover)**: New Releases, Trending and Browse & Filter catalogues
+    (`movies.php` / `tv.php` with `module=new|trending|filter`, `itt`, `iyf`, `iyt`, `ln`, `gn`,
+    `ntw`, `sort=gbb`, `goat=1`) plus read-only **Watchlists** (`watchlists.php?type=movie|series`)
+  - **Title pages** (`movies.php?module=torrents&id=...` / `tv.php?module=torrents&id=...`):
+    poster, title, genres, language, clickable IMDb / RT / Metacritic / TMDb / TBD rating chips,
+    facts (Released / Premiered, Seasons, Network, ...), Director / Writer / Stars with
+    filmography links, plot, **Play trailer** (opens YouTube), title torrents that open the
+    torrent page, and Similar Picks
+- **Search** tab: scoped Khoj search via `ajsearch.php` — Torrents, Movies, TV Series, Forums,
+  FAQ and Users — with active filter chips and clear-all, local recent-search history and
+  paging:
+  - Torrents: special filter (Today's Torrents, Last 3 days, Trending, Show All), categories,
+    sort, Freeleech / Internal / Active, year from/to and minimum rating
+  - Movies / TV Series: special filter, genre, year range and minimum rating
+  - Forums: deep search (`forum_deep_search`) and forum section filter; results open the
+    existing forum topic screen
+  - FAQ results open in the browser, user results open that member's profile
 - Tapping any torrent opens its own page, built from the detail page plus the description
   fragment the site injects with `ajloaddescr.php`:
-  - hero with poster, title, clickable IMDb rating badge and the **Download .torrent** button
-  - **Ratings**: IMDb, Rotten Tomatoes, Metacritic, TMDb and TBD users scores in chips, when
-    the torrent is linked to a movie / series record
+  - hero with poster, title, clickable IMDb rating badge, the **Download .torrent** button and
+    a **Play trailer** button when `#trailer-frame` is present (opens YouTube externally)
+  - **Uploaded by**: uploader name (links to that member's profile), rank, reputation and
+    release badges (Freeleech, Internal, Seedbox, ...) parsed from the Uploaded row
+  - **Ratings**: IMDb, Rotten Tomatoes, Metacritic, TMDb and TBD users scores in chips; every
+    external source opens its page when tapped (TBD's own score is a no-op)
   - **Story**: the record's plot summary
   - **About**: genre, language and record facts (Premiered / Released, Seasons, Status,
     Platform, Runtime, Director, Writer, Stars, ...)
   - **Description**: the uploader's prose, with decorative ASCII art, raw MediaInfo dumps
-    and banners filtered out
+    and banners filtered out, plus a **Copy** button
   - grouped **Torrent details** / **Languages & subtitles** / **Media info** / **More details**
     cards; audio and subtitle languages come from the site's tooltips, badges such as
     Freeleech from the icons, and Stats from the tooltip row
-  - **MediaInfo** cards for General, Video, Audio and Subtitle (codec, resolution, bit rates,
-    channels, languages, ...), parsed from the description's `bbcc-mictr` widget
-  - **Screenshots**: the uploader's gallery shown as a horizontal 16:9 strip, opened full
-    size in the browser on tap
+  - collapsible **MediaInfo** cards for General, Video, Audio and Subtitle (codec, resolution,
+    bit rates, channels, languages, ...), parsed from the description's `bbcc-mictr` widget,
+    each with a **Copy** button
+  - **Screenshots**: the uploader's gallery shown as a horizontal 16:9 strip; tapping opens a
+    full-screen pager with pinch zoom and a **Save** button that writes the image to
+    `Pictures/TBDdroid`
   - the file list with per-file sizes
 - **Forums** tab: latest topics, every forum section grouped like the website, and topic pages
   with the original post, replies and properly rendered quotes — the site's
@@ -90,7 +115,11 @@ agent is `WebSettings.getDefaultUserAgent()`, matching the WebView — required 
 | --- | --- |
 | Home (Exclusives) | `GET /index.php` |
 | Home Torrents feed | `POST /ajgettorrents.php` |
-| Search | `POST /ajsearch.php` |
+| Search (all scopes) | `POST /ajsearch.php` |
+| Movies / TV catalogues | `GET /movies.php`, `GET /tv.php` (`module=new` / `trending` / `filter`, `page=N`) |
+| Movie / TV title page | `GET /movies.php?module=torrents&id=IMDB_ID`, `GET /tv.php?module=torrents&id=ID` |
+| Watchlists (read-only) | `GET /watchlists.php?type=movie` or `type=series` |
+| Featured torrents | `GET /featured-torrents.php`, `GET /featured-torrents.php?previous=1` |
 | One torrent | `GET /torrents-details.php?id=TORRENT_ID` |
 | Torrent description | `POST /ajloaddescr.php` with form field `i=TORRENT_ID` (the fragment the detail page injects into `#description`: MediaInfo, screenshots, notes) |
 | Download | `GET /download.php?id=TORRENT_ID` |
@@ -106,9 +135,10 @@ agent is `WebSettings.getDefaultUserAgent()`, matching the WebView — required 
 | --- | --- |
 | `page` | 1-based page number |
 | `origin` | `home` |
-| `sf` | `All`, `Staff Picks` or `Trending Weekly` |
+| `sf` | `All`, `Staff Picks`, `Top-rated`, `Trending Weekly`, `Trending Monthly`, `Trending Quarterly` or `Trending Yearly` |
 | `categories[]` | `Movies`, `TV`, `Games`, `Music`, `Anime`, `E-books`, `Tutorials` |
-| `fl` / `intRelease` / `active` | `false` |
+| `query` | name filter (empty for no filter) |
+| `fl` / `intRelease` / `active` | `true` or `false` (Freeleech / Internal / Active toggles) |
 | `initialList` | `1` on the first page, then `0` |
 | `mto` | `false` |
 
@@ -122,16 +152,37 @@ The response is an HTML fragment inserted into `#torrents-main`; rows link to
 | field | value |
 | --- | --- |
 | `page` | 1-based page number |
-| `kuddus_searchtype` | `torrents` |
+| `kuddus_searchtype` | `torrents`, `movies`, `series`, `forums`, `faq` or `users` |
 | `kuddus_searchkey` | search term |
 | `searchParams[sortBy]` | `time`, `seeders`, `leechers`, `completed`, `size_d`, `size_a`, `last_activity` |
-| `searchParams[special_filters]` | **`all_torrent` — required; without it the endpoint returns 200 with an empty body** |
+| `searchParams[special_filters]` | torrents: `todays_torrent`, `last_3_days`, `trending`, `all_torrent`; movies: `new_movies`, `blockbuster_movies`, `trending_movies`; series: `new_series`, `trending_series` |
 | `searchParams[secondary_filters_extended]` | empty |
-| `searchParams[torrentcats][]` | category name or numeric subcategory id |
-| `searchParams[tertiary_filters][]` | `freeleech`, `internal`, `active` |
+| `searchParams[torrentcats][]` | category name or numeric subcategory id (torrents) |
+| `searchParams[tertiary_filters][]` | torrents: `freeleech`, `internal`, `active`; forums: `forum_deep_search` |
+| `searchParams[yearFrom]` / `searchParams[yearTo]` | 4-digit years (torrents, movies, series) |
+| `searchParams[minRating]` | minimum rating 5.5–9 (torrents, movies, series) |
+| `searchParams[genre]` | movie genre or forum section id (from `#kuddus-wrapper`) |
 
-The response is HTML: `table.kuddus-torrents-table tr` with `a.ttorr-title`,
-`div[title='File Size']`, `.uploaded-by`, swarm counters, and `.aj-paginator` for paging.
+Each scope answers with its own fragment: torrents use `table.kuddus-torrents-table`
+(`a.ttorr-title`, `div[title='File Size']`, `.uploaded-by`), movies / series use
+`table.media-table` rows with `a.mtitle`, forums use `.forum-table` topic links
+(`forums.php?action=viewtopic&topicid=...`), FAQ uses `table.kuddus-faq-table`, users use
+`table.forum-table` profile links; paging uses `.aj-paginator[data-paginate-to]` and the
+counter is `.kuddus-results-counter`.
+
+**Movies / TV** — `GET movies.php` or `GET tv.php`: `module=new` (New Releases), `module=trending`
+(Trending), `module=filter` (Filtered Results). Filter fields: `itt` (title), `iyf` / `iyt`
+(year from / to), `ln` (movie language), `gn` (genre), `ntw` (TV network), `dr` (director),
+`pr` (actor), `sort=gbb` (top rated), `goat=1` (all-time hits). Cards are
+`a[href*='module=torrents'] > .clrr > img.pposter + .chlts`. Title pages use
+`movies.php?module=torrents&id=<imdbId>` / `tv.php?module=torrents&id=<id>` with `.tposter`,
+`.timdb`, `.inl-rating`, `.imdb-data` rows, `#trailer-frame`, `table.movie-torrents-table` /
+`table.tv-table`, and a Similar Picks block.
+
+**Watchlists & featured** — `watchlists.php?type=movie|series` renders the signed-in account's
+watchlists as `table.watchlist-table` cards (read-only in the app; create/edit on the site).
+`featured-torrents.php` lists the current queue and `featured-torrents.php?previous=1` the
+previously featured rows of `table.simple-data-table` (Torrent, Added by, Added on).
 
 **Activity** — `activities.php` renders `#seeding` / `#leeching` sections titled
 `Currently Seeding (n)` / `Currently Leeching (n)`, each followed by a
@@ -149,7 +200,9 @@ the parser also accepts `blockquote` / `.quote` as a fallback.
 `Swarm Speed` / `Connectable` (filled by scripts, skipped while placeholders), and `Stats`
 (`div.stats[data-tooltip]`: Views, Seedbonus Gifted). Files are `table.striped tr`. The
 rating and facts block is `div.timdb`: `.inl-rating[data-tippy-content]` with `.rating-val`
-for IMDb / Rotten Tomatoes / Metacritic / TMDb / TBD users, and `.imdb-data` rows
+for IMDb / Rotten Tomatoes / Metacritic / TMDb / TBD users (their anchors supply the rating
+links; `#trailer-frame[src]` supplies the trailer), the Uploaded row carries the uploader
+link, `.tbdrank`, `#repu-counter` and badge icons, and `.imdb-data` rows
 (`.imdb-data-label` + value) for Premiered / Released, Seasons, Show Status, Platform,
 Runtime, Director, Writer, Stars, Plot. The description fragment carries MediaInfo as
 `div.bbcc-mictr > h6.sh6 + div.dvv` and screenshots as `img.img-responsive` inside a
