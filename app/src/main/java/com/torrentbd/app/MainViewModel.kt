@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** User-selectable appearance, persisted across launches. */
@@ -38,14 +39,61 @@ data class UiState(
     val exclusivesLoading: Boolean = false,
     val exclusivesLoaded: Boolean = false,
 
+    // Browse hub: Torrents | Movies | TV
+    val hubTab: Int = 0,
+
     // home page Torrents block
     val homeTorrents: List<Torrent> = emptyList(),
     val homeLoading: Boolean = false,
     val homeFilter: Tbd.HomeFilter = Tbd.HomeFilter.ALL,
     val homeCategories: Set<String> = emptySet(),
+    val homeQuery: String = "",
+    val homeFreeleech: Boolean = false,
+    val homeInternal: Boolean = false,
+    val homeActive: Boolean = false,
     val homePage: Int = 1,
     val homeHasNext: Boolean = false,
     val homeLoaded: Boolean = false,
+
+    // Discover (Movies / TV catalogues)
+    val mediaKind: Tbd.MediaKind = Tbd.MediaKind.MOVIE,
+    val mediaModule: Tbd.MediaModule = Tbd.MediaModule.NEW,
+    val mediaFilter: Tbd.MediaFilter = Tbd.MediaFilter(),
+    val mediaItems: List<MediaItem> = emptyList(),
+    val mediaTitle: String = "",
+    val mediaPage: Int = 1,
+    val mediaHasNext: Boolean = false,
+    val mediaLoading: Boolean = false,
+    val mediaLoaded: Boolean = false,
+
+    // title page
+    val mediaDetail: MediaDetail? = null,
+    val mediaDetailId: String = "",
+    val mediaDetailKind: Tbd.MediaKind = Tbd.MediaKind.MOVIE,
+    val mediaDetailLoading: Boolean = false,
+
+    // filmography list opened from a director / writer / star link
+    val filmographyOpen: Boolean = false,
+    val filmographyActive: Boolean = false,
+    val filmographyUrl: String = "",
+    val filmographyTitle: String = "",
+    val filmographyKind: Tbd.MediaKind = Tbd.MediaKind.MOVIE,
+    val filmographyItems: List<MediaItem> = emptyList(),
+    val filmographyPage: Int = 1,
+    val filmographyHasNext: Boolean = false,
+    val filmographyLoading: Boolean = false,
+
+    // read-only watchlists
+    val watchlistsOpen: Boolean = false,
+    val watchlistKind: Tbd.MediaKind = Tbd.MediaKind.MOVIE,
+    val watchlists: List<Watchlist>? = null,
+    val watchlistsLoading: Boolean = false,
+
+    // featured torrents archive
+    val featuredOpen: Boolean = false,
+    val featuredPrevious: Boolean = false,
+    val featured: List<FeaturedTorrent>? = null,
+    val featuredLoading: Boolean = false,
 
     // torrent details (id is set the instant a row is tapped, before the page loads)
     val torrentDetail: TorrentDetail? = null,
@@ -73,14 +121,16 @@ data class UiState(
     val forumId: String = "",
     val forumTopicId: String = "",
 
-    // search
+    // search (all Khoj scopes)
     val query: String = "",
-    val category: String = "",
-    val sort: String = "time",
-    val freeleechOnly: Boolean = false,
-    val internalOnly: Boolean = false,
-    val activeOnly: Boolean = false,
-    val items: List<Torrent> = emptyList(),
+    val searchScope: Tbd.SearchScope = Tbd.SearchScope.TORRENTS,
+    val searchFilters: SearchFilters = SearchFilters(),
+    val searchTorrents: List<Torrent> = emptyList(),
+    val searchMedia: List<MediaItem> = emptyList(),
+    val searchTopics: List<ForumSearchResult> = emptyList(),
+    val searchFaqs: List<FaqResult> = emptyList(),
+    val searchUsers: List<UserResult> = emptyList(),
+    val searchHistory: List<String> = emptyList(),
     val total: Int? = null,
     val page: Int = 1,
     val hasNext: Boolean = false,
@@ -102,6 +152,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var checkingAuth = false
     private var lastLoginCheck = 0L
     private var pendingDownload: Pair<String, String>? = null
+    private var homeJob: Job? = null
+    private var homeToken = 0
+    private var mediaJob: Job? = null
+    private var mediaToken = 0
+    private var filmographyJob: Job? = null
+    private var filmographyToken = 0
+    private var searchJob: Job? = null
+    private var searchToken = 0
 
     init {
         state = state.copy(
@@ -111,6 +169,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }.getOrDefault(ThemeMode.SYSTEM),
             fontScale = prefs.getFloat("font_scale", 1f).coerceIn(0.85f, 1.35f),
+            searchHistory = prefs.getString("search_history", "")
+                .orEmpty()
+                .split('\n')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .take(12),
         )
         if (session.hasSession()) {
             viewModelScope.launch {
@@ -212,7 +276,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (state.tab == index) {
             when (index) {
                 0 -> loadExclusives(force = true)
-                1 -> loadHomeTorrents(reset = true)
+                1 -> when (state.hubTab) {
+                    0 -> loadHomeTorrents(reset = true)
+                    else -> loadMedia(reset = true)
+                }
                 3 -> loadForums(force = true)
             }
             return
@@ -223,7 +290,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         when (index) {
             0 -> loadExclusives()
-            1 -> loadHomeTorrents(reset = state.homeTorrents.isEmpty())
+            1 -> if (state.hubTab == 0) {
+                loadHomeTorrents(reset = state.homeTorrents.isEmpty())
+            } else {
+                loadMedia(reset = state.mediaItems.isEmpty())
+            }
             2 -> if (!state.busy && !state.searched) search(reset = true)
             3 -> loadForums()
             else -> Unit
@@ -252,7 +323,26 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    // ---------------------------------------------------------------- home torrents
+    // ---------------------------------------------------------------- browse hub
+
+    fun selectHubTab(index: Int) {
+        if (state.hubTab == index) {
+            if (index == 0) loadHomeTorrents(reset = true) else loadMedia(reset = true)
+            return
+        }
+        val kind = if (index == 1) Tbd.MediaKind.MOVIE else Tbd.MediaKind.TV
+        val reloadMedia = index != 0 &&
+            (state.mediaKind != kind || !state.mediaLoaded)
+        state = state.copy(
+            hubTab = index,
+            mediaKind = if (index == 0) state.mediaKind else kind,
+        )
+        if (index == 0) {
+            if (!state.homeLoaded || state.homeTorrents.isEmpty()) loadHomeTorrents(reset = state.homeTorrents.isEmpty())
+        } else if (reloadMedia) {
+            loadMedia(reset = true)
+        }
+    }
 
     fun setHomeFilter(filter: Tbd.HomeFilter) {
         if (state.homeFilter == filter) return
@@ -271,13 +361,52 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadHomeTorrents(reset = true)
     }
 
-    fun loadHomeTorrents(reset: Boolean = true) {
-        if (state.homeLoading) return
-        if (!reset && !state.homeHasNext) return
+    fun setHomeQuery(value: String) {
+        state = state.copy(homeQuery = value)
+        loadHomeTorrents(reset = true)
+    }
 
+    fun toggleHomeFreeleech() {
+        state = state.copy(homeFreeleech = !state.homeFreeleech)
+        loadHomeTorrents(reset = true)
+    }
+
+    fun toggleHomeInternal() {
+        state = state.copy(homeInternal = !state.homeInternal)
+        loadHomeTorrents(reset = true)
+    }
+
+    fun toggleHomeActive() {
+        state = state.copy(homeActive = !state.homeActive)
+        loadHomeTorrents(reset = true)
+    }
+
+    fun clearHomeFilters() {
+        state = state.copy(
+            homeQuery = "",
+            homeCategories = emptySet(),
+            homeFreeleech = false,
+            homeInternal = false,
+            homeActive = false,
+            homeFilter = Tbd.HomeFilter.ALL,
+        )
+        loadHomeTorrents(reset = true)
+    }
+
+    fun loadHomeTorrents(reset: Boolean = true) {
+        if (!reset && (state.homeLoading || !state.homeHasNext)) return
+        if (reset) {
+            homeJob?.cancel()
+            homeToken++
+        }
+        val token = homeToken
         val page = if (reset) 1 else state.homePage + 1
         val filter = state.homeFilter
         val categories = state.homeCategories
+        val query = state.homeQuery
+        val freeleech = state.homeFreeleech
+        val internal = state.homeInternal
+        val active = state.homeActive
         state = state.copy(
             homeLoading = true,
             error = null,
@@ -286,14 +415,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             homeHasNext = if (reset) false else state.homeHasNext,
         )
 
-        viewModelScope.launch {
-            runCatching { session.homeTorrents(filter, categories, page) }
+        homeJob = viewModelScope.launch {
+            val outcome = runCatching {
+                session.homeTorrents(
+                    filter = filter,
+                    categories = categories,
+                    page = page,
+                    query = query,
+                    freeleech = freeleech,
+                    internalOnly = internal,
+                    activeOnly = active,
+                )
+            }
+            if (token != homeToken) return@launch
+            outcome
                 .onSuccess { result ->
-                    // Ignore a slow response for a filter the user already switched away from.
-                    if (filter != state.homeFilter || categories != state.homeCategories) {
-                        state = state.copy(homeLoading = false)
-                        return@onSuccess
-                    }
                     state = state.copy(
                         homeLoading = false,
                         homeTorrents = if (reset) result.items
@@ -310,6 +446,262 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------------------------------------------------------------- discover
+
+    fun setMediaModule(module: Tbd.MediaModule) {
+        if (state.mediaModule == module) return
+        state = state.copy(mediaModule = module)
+        loadMedia(reset = true)
+    }
+
+    fun applyMediaFilter(filter: Tbd.MediaFilter) {
+        state = state.copy(mediaFilter = filter, mediaModule = Tbd.MediaModule.FILTER)
+        loadMedia(reset = true)
+    }
+
+    fun clearMediaFilter() {
+        state = state.copy(mediaFilter = Tbd.MediaFilter(), mediaModule = Tbd.MediaModule.NEW)
+        loadMedia(reset = true)
+    }
+
+    fun loadMedia(reset: Boolean = true) {
+        if (!reset && (state.mediaLoading || !state.mediaHasNext)) return
+        if (reset) {
+            mediaJob?.cancel()
+            mediaToken++
+        }
+        val token = mediaToken
+        val kind = state.mediaKind
+        val module = state.mediaModule
+        val filter = state.mediaFilter
+        val page = if (reset) 1 else state.mediaPage + 1
+        state = state.copy(
+            mediaLoading = true,
+            error = null,
+            mediaItems = if (reset) emptyList() else state.mediaItems,
+            mediaPage = if (reset) 1 else state.mediaPage,
+            mediaHasNext = if (reset) false else state.mediaHasNext,
+        )
+        mediaJob = viewModelScope.launch {
+            val outcome = runCatching { session.media(kind, module, page, filter) }
+            if (token != mediaToken) return@launch
+            outcome
+                .onSuccess { result ->
+                    state = state.copy(
+                        mediaLoading = false,
+                        mediaItems = if (reset) result.items
+                        else (state.mediaItems + result.items).distinctBy { it.id },
+                        mediaTitle = result.title,
+                        mediaPage = result.page,
+                        mediaHasNext = result.hasNext,
+                        mediaLoaded = true,
+                    )
+                }
+                .onFailure { failure ->
+                    state = state.copy(mediaLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun openMediaDetail(
+        kind: Tbd.MediaKind,
+        id: String,
+        keepFilmography: Boolean = false,
+    ) {
+        if (state.mediaDetailLoading && state.mediaDetailId == id) return
+        state = state.copy(
+            tab = 1,
+            showProfile = false,
+            mediaDetail = null,
+            mediaDetailId = id,
+            mediaDetailKind = kind,
+            mediaDetailLoading = true,
+            filmographyOpen = if (keepFilmography) state.filmographyOpen else false,
+            filmographyActive = false,
+            filmographyUrl = if (keepFilmography) state.filmographyUrl else "",
+            error = null,
+        )
+        viewModelScope.launch {
+            runCatching { session.mediaDetail(kind, id) }
+                .onSuccess { detail ->
+                    if (state.mediaDetailId != id) return@onSuccess
+                    state = state.copy(mediaDetail = detail, mediaDetailLoading = false)
+                }
+                .onFailure { failure ->
+                    if (state.mediaDetailId != id) return@onFailure
+                    state = state.copy(mediaDetailLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun retryMediaDetail() {
+        val id = state.mediaDetailId
+        if (id.isNotBlank() && !state.mediaDetailLoading) {
+            openMediaDetail(state.mediaDetailKind, id, keepFilmography = true)
+        }
+    }
+
+    fun closeMediaDetail() {
+        state = state.copy(
+            mediaDetail = null,
+            mediaDetailId = "",
+            mediaDetailLoading = false,
+        )
+    }
+
+    fun openFilmography(kind: Tbd.MediaKind, title: String, url: String) {
+        if (url.isBlank()) return
+        state = state.copy(
+            showProfile = false,
+            filmographyOpen = true,
+            filmographyActive = true,
+            filmographyUrl = url,
+            filmographyTitle = title,
+            filmographyKind = kind,
+            filmographyItems = emptyList(),
+            filmographyPage = 1,
+            filmographyHasNext = false,
+            filmographyLoading = false,
+            error = null,
+        )
+        loadFilmography(reset = true)
+    }
+
+    fun loadFilmography(reset: Boolean = true) {
+        if (state.filmographyUrl.isBlank()) return
+        if (!reset && (state.filmographyLoading || !state.filmographyHasNext)) return
+        if (reset) {
+            filmographyJob?.cancel()
+            filmographyToken++
+        }
+        val token = filmographyToken
+        val url = state.filmographyUrl
+        val kind = state.filmographyKind
+        val page = if (reset) 1 else state.filmographyPage + 1
+        state = state.copy(
+            filmographyLoading = true,
+            filmographyItems = if (reset) emptyList() else state.filmographyItems,
+            filmographyPage = if (reset) 1 else state.filmographyPage,
+            filmographyHasNext = if (reset) false else state.filmographyHasNext,
+            error = null,
+        )
+        filmographyJob = viewModelScope.launch {
+            val outcome = runCatching { session.mediaListUrl(kind, url, page) }
+            if (token != filmographyToken) return@launch
+            outcome
+                .onSuccess { result ->
+                    state = state.copy(
+                        filmographyLoading = false,
+                        filmographyItems = if (reset) result.items
+                        else (state.filmographyItems + result.items).distinctBy { it.id },
+                        filmographyPage = result.page,
+                        filmographyHasNext = result.hasNext,
+                    )
+                }
+                .onFailure { failure ->
+                    state = state.copy(filmographyLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun closeFilmography() {
+        state = state.copy(
+            filmographyOpen = false,
+            filmographyActive = false,
+            filmographyUrl = "",
+            filmographyTitle = "",
+            filmographyItems = emptyList(),
+            filmographyLoading = false,
+        )
+    }
+
+    // ---------------------------------------------------------------- watchlists
+
+    fun openWatchlists(kind: Tbd.MediaKind) {
+        state = state.copy(
+            tab = 1,
+            showProfile = false,
+            watchlistsOpen = true,
+            watchlistKind = kind,
+            watchlists = null,
+            watchlistsLoading = true,
+            error = null,
+        )
+        viewModelScope.launch {
+            runCatching { session.watchlists(kind) }
+                .onSuccess { lists ->
+                    if (kind != state.watchlistKind || !state.watchlistsOpen) {
+                        state = state.copy(watchlistsLoading = false)
+                        return@onSuccess
+                    }
+                    state = state.copy(watchlists = lists, watchlistsLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(watchlistsLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun retryWatchlists() {
+        if (!state.watchlistsLoading) openWatchlists(state.watchlistKind)
+    }
+
+    fun closeWatchlists() {
+        state = state.copy(
+            watchlistsOpen = false,
+            watchlists = null,
+            watchlistsLoading = false,
+        )
+    }
+
+    // ---------------------------------------------------------------- featured archive
+
+    fun openFeatured(previous: Boolean = false) {
+        state = state.copy(
+            showProfile = false,
+            featuredOpen = true,
+            featuredPrevious = previous,
+            featured = null,
+            featuredLoading = true,
+            error = null,
+        )
+        viewModelScope.launch {
+            runCatching { session.featured(previous) }
+                .onSuccess { items ->
+                    if (previous != state.featuredPrevious || !state.featuredOpen) {
+                        state = state.copy(featuredLoading = false)
+                        return@onSuccess
+                    }
+                    state = state.copy(featured = items, featuredLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(featuredLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun setFeaturedPrevious(previous: Boolean) {
+        if (state.featuredPrevious == previous && state.featured != null) return
+        openFeatured(previous)
+    }
+
+    fun retryFeatured() {
+        if (!state.featuredLoading) openFeatured(state.featuredPrevious)
+    }
+
+    fun closeFeatured() {
+        state = state.copy(
+            featuredOpen = false,
+            featured = null,
+            featuredLoading = false,
+        )
+    }
+
     // ---------------------------------------------------------------- torrent details
 
     fun openTorrent(id: String) {
@@ -317,6 +709,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         // Open the detail route straight away so its loading screen replaces the tap
         // immediately; the page data arrives into the already-open screen.
         state = state.copy(
+            showProfile = false,
             torrentDetail = null,
             torrentDetailId = id,
             torrentDetailLoading = true,
@@ -382,6 +775,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(showProfile = false)
     }
 
+    /** Opens another member's (or the signed-in user's) profile from an uploader link. */
+    fun openUser(id: String) {
+        if (id.isBlank()) {
+            openProfile()
+            return
+        }
+        state = state.copy(
+            showProfile = true,
+            profile = null,
+            profileLoading = true,
+            error = null,
+        )
+        viewModelScope.launch {
+            runCatching { session.userProfile(id) }
+                .onSuccess { profile ->
+                    if (!state.showProfile) return@onSuccess
+                    state = state.copy(profile = profile, profileLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(profileLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
     fun setThemeMode(mode: ThemeMode) {
         if (state.themeMode == mode) return
         state = state.copy(themeMode = mode)
@@ -420,6 +838,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openForum(id: String, title: String) {
         if (state.forumBoardLoading && state.forumId == id) return
         state = state.copy(
+            showProfile = false,
             forumTopic = null,
             forumTopicId = "",
             forumTopicLoading = false,
@@ -457,6 +876,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openForumTopic(id: String, title: String) {
         if (state.forumTopicLoading && state.forumTopicId == id) return
         state = state.copy(
+            showProfile = false,
             forumTopic = null,
             forumTopicLoading = true,
             forumTitle = title,
@@ -502,61 +922,91 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(query = value)
     }
 
-    fun setCategory(value: String) {
-        state = state.copy(category = value)
+    fun setSearchScope(scope: Tbd.SearchScope) {
+        if (state.searchScope == scope) return
+        state = state.copy(
+            searchScope = scope,
+            searchFilters = SearchFilters(),
+            searchTorrents = emptyList(),
+            searchMedia = emptyList(),
+            searchTopics = emptyList(),
+            searchFaqs = emptyList(),
+            searchUsers = emptyList(),
+            total = null,
+            page = 1,
+            hasNext = false,
+            searched = false,
+        )
+        if (state.query.isNotBlank()) search(reset = true)
+    }
+
+    fun updateSearchFilters(filters: SearchFilters) {
+        state = state.copy(searchFilters = filters)
         search(reset = true)
     }
 
-    fun setSort(value: String) {
-        state = state.copy(sort = value)
+    fun clearSearchFilters() {
+        state = state.copy(searchFilters = SearchFilters())
         search(reset = true)
     }
 
-    fun toggleFreeleech() {
-        state = state.copy(freeleechOnly = !state.freeleechOnly)
+    fun applySearchHistory(query: String) {
+        state = state.copy(query = query)
         search(reset = true)
     }
 
-    fun toggleInternal() {
-        state = state.copy(internalOnly = !state.internalOnly)
-        search(reset = true)
-    }
-
-    fun toggleActive() {
-        state = state.copy(activeOnly = !state.activeOnly)
-        search(reset = true)
+    fun clearSearchHistory() {
+        state = state.copy(searchHistory = emptyList())
+        prefs.edit().remove("search_history").apply()
     }
 
     fun search(reset: Boolean = true) {
-        if (state.busy) return
+        if (!reset && state.busy) return
+        if (reset) {
+            searchJob?.cancel()
+            searchToken++
+        }
+        val token = searchToken
         val page = if (reset) 1 else state.page + 1
+        val scope = state.searchScope
+        val filters = state.searchFilters
+        val query = state.query
+        if (reset && query.isNotBlank()) rememberSearch(query)
         state = state.copy(
             busy = true,
             error = null,
             info = null,
-            items = if (reset) emptyList() else state.items,
+            searchTorrents = if (reset) emptyList() else state.searchTorrents,
+            searchMedia = if (reset) emptyList() else state.searchMedia,
+            searchTopics = if (reset) emptyList() else state.searchTopics,
+            searchFaqs = if (reset) emptyList() else state.searchFaqs,
+            searchUsers = if (reset) emptyList() else state.searchUsers,
             total = if (reset) null else state.total,
             page = if (reset) 1 else state.page,
             hasNext = if (reset) false else state.hasNext,
         )
 
-        viewModelScope.launch {
-            runCatching {
-                session.search(
-                    query = state.query,
-                    page = page,
-                    category = state.category,
-                    sort = state.sort,
-                    freeleech = state.freeleechOnly,
-                    internalOnly = state.internalOnly,
-                    activeOnly = state.activeOnly,
-                )
-            }.onSuccess { result ->
+        searchJob = viewModelScope.launch {
+            val outcome = runCatching {
+                session.search(scope = scope, query = query, page = page, filters = filters)
+            }
+            if (token != searchToken) return@launch
+            outcome.onSuccess { result ->
                 state = state.copy(
                     busy = false,
                     signedIn = true,
                     showAuth = false,
-                    items = if (reset) result.items else state.items + result.items,
+                    searchTorrents = if (scope == Tbd.SearchScope.TORRENTS) {
+                        if (reset) result.torrents else (state.searchTorrents + result.torrents).distinctBy { it.id }
+                    } else state.searchTorrents,
+                    searchMedia = if (scope == Tbd.SearchScope.MOVIES || scope == Tbd.SearchScope.SERIES) {
+                        if (reset) result.media else (state.searchMedia + result.media).distinctBy { it.id }
+                    } else state.searchMedia,
+                    searchTopics = if (scope == Tbd.SearchScope.FORUMS) {
+                        if (reset) result.topics else (state.searchTopics + result.topics).distinctBy { it.topicId }
+                    } else state.searchTopics,
+                    searchFaqs = if (scope == Tbd.SearchScope.FAQ) result.faqs else state.searchFaqs,
+                    searchUsers = if (scope == Tbd.SearchScope.USERS) result.users else state.searchUsers,
                     total = result.total,
                     page = page,
                     hasNext = result.hasNext,
@@ -572,12 +1022,31 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun rememberSearch(query: String) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
+        val next = (listOf(clean) + state.searchHistory.filterNot { it.equals(clean, true) }).take(12)
+        state = state.copy(searchHistory = next)
+        prefs.edit().putString("search_history", next.joinToString("\n")).apply()
+    }
+
     fun nextPage() {
         if (state.hasNext) search(reset = false)
     }
 
     fun jumpToFirstPage() {
         if (state.page > 1) search(reset = true)
+    }
+
+    // ---------------------------------------------------------------- save images
+
+    fun saveImage(url: String) {
+        if (url.isBlank()) return
+        viewModelScope.launch {
+            runCatching { session.downloadImage(url) }
+                .onSuccess { location -> state = state.copy(info = "Image saved to $location") }
+                .onFailure { failure -> state = state.copy(error = "Could not save image: ${failure.message}") }
+        }
     }
 
     // ---------------------------------------------------------------- downloads

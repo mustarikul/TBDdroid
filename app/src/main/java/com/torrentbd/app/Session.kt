@@ -1,6 +1,10 @@
 package com.torrentbd.app
 
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import coil.ImageLoader
@@ -69,9 +73,30 @@ class TbdSession(context: Context) {
 
     // ---------------------------------------------------------------- catalogue
 
-    suspend fun media(kind: Tbd.MediaKind, module: Tbd.MediaModule, page: Int): MediaPage {
-        val html = getHtml(Tbd.mediaUrl(kind, module, page))
+    suspend fun media(
+        kind: Tbd.MediaKind,
+        module: Tbd.MediaModule,
+        page: Int,
+        filter: Tbd.MediaFilter = Tbd.MediaFilter(),
+    ): MediaPage {
+        val html = getHtml(Tbd.mediaUrl(kind, module, page, filter))
         return TbdParser.parseMediaList(html, kind, page)
+    }
+
+    /** Fetches any movie / TV list URL (for example a filmography: movies.php?module=filter&dr=...). */
+    suspend fun mediaListUrl(kind: Tbd.MediaKind, url: String, page: Int): MediaPage {
+        val html = getHtml(Tbd.mediaPageUrl(url, page))
+        return TbdParser.parseMediaList(html, kind, page)
+    }
+
+    suspend fun watchlists(kind: Tbd.MediaKind): List<Watchlist> {
+        val html = getHtml(Tbd.watchlistsUrl(kind))
+        return TbdParser.parseWatchlists(html, kind)
+    }
+
+    suspend fun featured(previous: Boolean): List<FeaturedTorrent> {
+        val html = getHtml(Tbd.featuredUrl(previous))
+        return TbdParser.parseFeatured(html)
     }
 
     suspend fun mediaDetail(kind: Tbd.MediaKind, id: String): MediaDetail {
@@ -103,21 +128,33 @@ class TbdSession(context: Context) {
         return profile.copy(activity = activity)
     }
 
+    /** Another member's profile page (account-details.php?id=...), without own activity. */
+    suspend fun userProfile(id: String): UserProfile {
+        val html = getHtml(Tbd.userProfileUrl(id))
+        return TbdParser.parseAccount(html)
+    }
+
     /** The home page's Torrents block, fetched from the same endpoint its own JS uses. */
     suspend fun homeTorrents(
         filter: Tbd.HomeFilter,
         categories: Set<String>,
         page: Int,
+        query: String = "",
+        freeleech: Boolean = false,
+        internalOnly: Boolean = false,
+        activeOnly: Boolean = false,
+        sortBy: String = "",
+        order: String = "",
     ): SearchPage {
         val fields = mutableListOf(
             "page" to page.toString(),
             "origin" to "home",
-            "sortBy" to "",
-            "order" to "",
-            "query" to "",
-            "fl" to "false",
-            "intRelease" to "false",
-            "active" to "false",
+            "sortBy" to sortBy,
+            "order" to order,
+            "query" to query.trim(),
+            "fl" to freeleech.toString(),
+            "intRelease" to internalOnly.toString(),
+            "active" to activeOnly.toString(),
             "spCat" to "",
             "sf" to filter.value,
             "initialList" to if (page == 1) "1" else "0",
@@ -150,30 +187,56 @@ class TbdSession(context: Context) {
 
     // ---------------------------------------------------------------- search
 
+    /**
+     * Khoj search across every scope the site offers. One endpoint (ajsearch.php) answers
+     * torrents, movies, series, forums, FAQ and users; the field names differ per scope.
+     */
     suspend fun search(
+        scope: Tbd.SearchScope,
         query: String,
         page: Int,
-        category: String,
-        sort: String,
-        freeleech: Boolean,
-        internalOnly: Boolean,
-        activeOnly: Boolean,
-    ): SearchPage {
+        filters: SearchFilters = SearchFilters(),
+    ): SearchResponse {
         val fields = mutableListOf(
             "page" to page.toString(),
-            "kuddus_searchtype" to "torrents",
-            "kuddus_searchkey" to query,
-            "searchParams[sortBy]" to sort,
-            "searchParams[special_filters]" to Tbd.SPECIAL_FILTER,
+            "kuddus_searchtype" to scope.value,
+            "kuddus_searchkey" to query.trim(),
+            "searchParams[sortBy]" to filters.sort.ifBlank { "time" },
+            "searchParams[special_filters]" to filters.special.ifBlank {
+                when (scope) {
+                    Tbd.SearchScope.MOVIES -> "new_movies"
+                    Tbd.SearchScope.SERIES -> "new_series"
+                    else -> "all_torrent"
+                }
+            },
             "searchParams[secondary_filters_extended]" to "",
         )
-        if (category.isNotBlank()) fields += "searchParams[torrentcats][]" to category
-        if (freeleech) fields += "searchParams[tertiary_filters][]" to "freeleech"
-        if (internalOnly) fields += "searchParams[tertiary_filters][]" to "internal"
-        if (activeOnly) fields += "searchParams[tertiary_filters][]" to "active"
+        when (scope) {
+            Tbd.SearchScope.TORRENTS -> {
+                filters.categories.forEach { fields += "searchParams[torrentcats][]" to it }
+                if (filters.freeleech) fields += "searchParams[tertiary_filters][]" to "freeleech"
+                if (filters.internalOnly) fields += "searchParams[tertiary_filters][]" to "internal"
+                if (filters.activeOnly) fields += "searchParams[tertiary_filters][]" to "active"
+                if (filters.yearFrom.trim().length == 4) fields += "searchParams[yearFrom]" to filters.yearFrom.trim()
+                if (filters.yearTo.trim().length == 4) fields += "searchParams[yearTo]" to filters.yearTo.trim()
+                if (filters.minRating.isNotBlank()) fields += "searchParams[minRating]" to filters.minRating.trim()
+            }
+            Tbd.SearchScope.MOVIES, Tbd.SearchScope.SERIES -> {
+                if (filters.genre.isNotBlank()) fields += "searchParams[genre]" to filters.genre
+                if (filters.yearFrom.trim().length == 4) fields += "searchParams[yearFrom]" to filters.yearFrom.trim()
+                if (filters.yearTo.trim().length == 4) fields += "searchParams[yearTo]" to filters.yearTo.trim()
+                if (filters.minRating.isNotBlank()) fields += "searchParams[minRating]" to filters.minRating.trim()
+            }
+            Tbd.SearchScope.FORUMS -> {
+                if (filters.deepSearch) fields += "searchParams[tertiary_filters][]" to "forum_deep_search"
+                if (filters.forumSection.isNotBlank()) fields += "searchParams[genre]" to filters.forumSection
+            }
+            else -> Unit
+        }
 
         val html = postForm(Tbd.AJAX_SEARCH, fields, Tbd.BASE + "/index.php?initK=&all=")
-        return TbdParser.parseSearch(html, page)
+        val kind = if (scope == Tbd.SearchScope.SERIES) Tbd.MediaKind.TV else Tbd.MediaKind.MOVIE
+        return TbdParser.parseSearchResponse(html, scope, page, kind)
     }
 
     // ---------------------------------------------------------------- download
@@ -206,6 +269,56 @@ class TbdSession(context: Context) {
 
             val name = Tbd.fileName(suggested ?: title, id)
             Tbd.saveTorrent(appContext, name, bytes)
+        }
+    }
+
+    /** Saves a screenshot from the detail page into the gallery / Downloads. */
+    suspend fun downloadImage(url: String): String = withContext(Dispatchers.IO) {
+        val request = Request.Builder()
+            .url(url)
+            .header("Referer", Tbd.BASE + "/")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            val bytes = response.body?.bytes() ?: throw IOException("Empty image")
+            if (bytes.isEmpty()) throw IOException("Empty image")
+            val mime = response.header("Content-Type")?.substringBefore(';')?.trim()
+                ?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+            val ext = when (mime) {
+                "image/png" -> "png"
+                "image/webp" -> "webp"
+                "image/gif" -> "gif"
+                else -> "jpg"
+            }
+            val stamp = System.currentTimeMillis()
+            val name = "tbddroid_$stamp.$ext"
+            val resolver = appContext.contentResolver
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                    put(MediaStore.Images.Media.MIME_TYPE, mime)
+                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/TBDdroid")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: throw IOException("Could not create image entry")
+                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    ?: throw IOException("Could not write image")
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                "Pictures/TBDdroid/$name"
+            } else {
+                // Android 8/9: keep saved images in app-specific storage (no extra permission).
+                val dir = java.io.File(
+                    appContext.getExternalFilesDir(Environment.DIRECTORY_PICTURES),
+                    "TBDdroid",
+                )
+                if (!dir.exists()) dir.mkdirs()
+                val file = java.io.File(dir, name)
+                file.outputStream().use { it.write(bytes) }
+                dir.absolutePath
+            }
         }
     }
 

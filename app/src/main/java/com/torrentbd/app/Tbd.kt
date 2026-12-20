@@ -25,6 +25,11 @@ object Tbd {
     const val AJAX_SEARCH = "/ajsearch.php"
     const val AJAX_TORRENTS = "/ajgettorrents.php"
     const val AJAX_DESCRIPTION = "/ajloaddescr.php"
+    const val MOVIES_PAGE = "$BASE/movies.php"
+    const val TV_PAGE = "$BASE/tv.php"
+    const val WATCHLISTS_PAGE = "$BASE/watchlists.php"
+    const val FEATURED_PAGE = "$BASE/featured-torrents.php"
+    const val FAQ_PAGE = "$BASE/faq.php"
 
     /** Required by ajsearch.php; without it the endpoint answers 200 with an empty body. */
     const val SPECIAL_FILTER = "all_torrent"
@@ -44,11 +49,84 @@ object Tbd {
     /** Categories on the home page Torrents block (the site's own names). */
     val HOME_CATEGORIES = listOf("Movies", "TV", "Games", "Music", "Anime", "E-books", "Tutorials")
 
-    /** Values of the home page's All / Staff Picks / Trending switch. */
+    /** Values of the home page's All / Staff Picks / Top-rated / Trending switch (field `sf`). */
     enum class HomeFilter(val value: String, val label: String) {
         ALL("All", "All"),
         STAFF_PICKS("Staff Picks", "Staff Picks"),
-        TRENDING("Trending Weekly", "Trending"),
+        TOP_RATED("Top-rated", "Top-rated"),
+        TRENDING_WEEKLY("Trending Weekly", "Trending Weekly"),
+        TRENDING_MONTHLY("Trending Monthly", "Trending Monthly"),
+        TRENDING_QUARTERLY("Trending Quarterly", "Trending Quarterly"),
+        TRENDING_YEARLY("Trending Yearly", "Trending Yearly"),
+    }
+
+    /** Special filters offered by Khoj (ajsearch.php) per scope. */
+    val TORRENT_SPECIALS = listOf(
+        "todays_torrent" to "Today's Torrents",
+        "last_3_days" to "Last 3 days",
+        "trending" to "Trending",
+        "all_torrent" to "Show All",
+    )
+    val MOVIE_SPECIALS = listOf(
+        "new_movies" to "Newly Released",
+        "blockbuster_movies" to "Top-Rated",
+        "trending_movies" to "Trending in TBD",
+    )
+    val SERIES_SPECIALS = listOf(
+        "new_series" to "Newly Released",
+        "trending_series" to "Trending in TBD",
+    )
+
+    /** Option values of the forums search section filter (field `searchParams[genre]`). */
+    val FORUM_SECTIONS = listOf(
+        "29" to "Anime & Manga",
+        "8" to "Announcements",
+        "14" to "Buy n Sell",
+        "33" to "Connection Issues",
+        "38" to "Game Issues",
+        "23" to "Game Tips",
+        "27" to "Games",
+        "22" to "Hacking Tips",
+        "4" to "Introduce Yourself",
+        "26" to "ISP Queries",
+        "31" to "Miscellaneous",
+        "28" to "Movies & Shows",
+        "9" to "My collection",
+        "35" to "PC & Hardware Recommendation",
+        "13" to "Pc Tips",
+        "36" to "Router Recommendation",
+        "1" to "Rules & Regulations",
+        "42" to "Seedbox",
+        "25" to "Site Issues",
+        "40" to "Tutorials",
+        "12" to "Upload Competition",
+        "2" to "Upload Issues",
+    )
+
+    /** Filter option values on movies.php?module=filter. */
+    val MEDIA_GENRES = listOf(
+        "Action", "Adventure", "Animation", "Comedy", "Crime", "Drama", "Fantasy",
+        "History", "Horror", "Musical", "Mystery", "Romance", "Sci-Fi", "Thriller",
+        "War", "Western",
+    )
+    val MOVIE_LANGUAGES = listOf(
+        "Bengali", "Hindi", "French", "English", "Japanese", "Korean", "Spanish",
+        "Tamil", "Telugu",
+    )
+    val TV_NETWORKS = listOf(
+        "ABC", "AMC", "Amazon Prime", "BBC (All)", "CBS", "FOX", "HBO", "History",
+        "Hulu", "NBC", "Netflix", "Showtime", "Starz", "Syfy", "TBS", "The CW",
+        "Youtube Premium",
+    )
+
+    /** Search scopes: the option values of #kuddus-searchtype on the site. */
+    enum class SearchScope(val value: String, val label: String) {
+        TORRENTS("torrents", "Torrents"),
+        MOVIES("movies", "Movies"),
+        SERIES("series", "TV Series"),
+        FORUMS("forums", "Forums"),
+        FAQ("faq", "FAQ"),
+        USERS("users", "Users"),
     }
 
     /** Values of searchParams[sortBy] from select[name=kuddus_sort_filter]. */
@@ -68,21 +146,97 @@ object Tbd {
         TV("tv.php", "TV"),
     }
 
-    enum class MediaModule(val label: String) {
-        RECENT("Recent"),
-        TRENDING("Trending"),
-        ALL("All"),
+    enum class MediaModule(val value: String, val label: String) {
+        NEW("new", "New"),
+        TRENDING("trending", "Trending"),
+        FILTER("filter", "Filter"),
     }
 
-    fun mediaUrl(kind: MediaKind, module: MediaModule, page: Int): String = when (module) {
-        MediaModule.RECENT ->
-            if (page <= 1) "$BASE/${kind.path}" else "$BASE/${kind.path}?page=$page"
-        MediaModule.TRENDING -> "$BASE/${kind.path}?module=trending"
-        MediaModule.ALL -> "$BASE/${kind.path}?module=top&page=$page"
+    /** Optional filters for movies.php?module=filter and tv.php?module=filter. */
+    data class MediaFilter(
+        val query: String = "",
+        val yearFrom: String = "",
+        val yearTo: String = "",
+        val language: String = "",
+        val genre: String = "",
+        val network: String = "",
+        val topRated: Boolean = false,
+        val allTimeHits: Boolean = false,
+        val director: String = "",
+        val actor: String = "",
+    )
+
+    fun mediaUrl(
+        kind: MediaKind,
+        module: MediaModule,
+        page: Int = 1,
+        filter: MediaFilter = MediaFilter(),
+    ): String {
+        val params = mutableListOf<Pair<String, String>>()
+        when (module) {
+            MediaModule.NEW -> params += "module" to "new"
+            MediaModule.TRENDING -> params += "module" to "trending"
+            MediaModule.FILTER -> {
+                params += "module" to "filter"
+                if (filter.query.isNotBlank()) params += "itt" to filter.query.trim()
+                if (filter.yearFrom.isNotBlank()) params += "iyf" to filter.yearFrom.trim()
+                if (filter.yearTo.isNotBlank()) params += "iyt" to filter.yearTo.trim()
+                if (filter.language.isNotBlank()) params += "ln" to filter.language
+                if (filter.genre.isNotBlank()) params += "gn" to filter.genre
+                if (filter.network.isNotBlank()) params += "ntw" to filter.network
+                if (filter.director.isNotBlank()) params += "dr" to filter.director
+                if (filter.actor.isNotBlank()) params += "pr" to filter.actor
+                if (filter.topRated) params += "sort" to "gbb"
+                if (filter.allTimeHits) params += "goat" to "1"
+            }
+        }
+        if (page > 1 && module != MediaModule.TRENDING) params += "page" to page.toString()
+        val query = params.joinToString("&") { (key, value) ->
+            java.net.URLEncoder.encode(key, "UTF-8") + "=" + java.net.URLEncoder.encode(value, "UTF-8")
+        }
+        return "$BASE/${kind.path}" + if (query.isEmpty()) "" else "?$query"
+    }
+
+    /** Appends the page number to a catalogue URL (used for filmography lists). */
+    fun mediaPageUrl(url: String, page: Int): String {
+        val full = absoluteUrl(url)
+        if (page <= 1) return full
+        return if (full.contains("page=")) {
+            Regex("([?&])page=\\d+").replace(full) { "${it.groupValues[1]}page=$page" }
+        } else {
+            full + (if (full.contains('?')) "&" else "?") + "page=$page"
+        }
     }
 
     fun mediaDetailUrl(kind: MediaKind, id: String): String =
         "$BASE/${kind.path}?module=torrents&id=$id"
+
+    fun watchlistsUrl(kind: MediaKind): String =
+        "$WATCHLISTS_PAGE?type=" + if (kind == MediaKind.MOVIE) "movie" else "series"
+
+    fun featuredUrl(previous: Boolean): String =
+        FEATURED_PAGE + if (previous) "?previous=1" else ""
+
+    fun userProfileUrl(id: String): String =
+        if (id.isBlank()) ACCOUNT_PAGE else "$ACCOUNT_PAGE?id=$id"
+
+    fun faqUrl(url: String): String = absoluteUrl(url)
+
+    /** Converts a YouTube embed URL from the site's #trailer-frame into a watchable URL. */
+    fun trailerWatchUrl(src: String): String {
+        val value = src.trim()
+        if (value.isBlank()) return ""
+        val id = Regex("(?:youtube(?:-nocookie)?\\.com/(?:embed/|watch\\?v=)|youtu\\.be/)([A-Za-z0-9_-]{6,})")
+            .find(value)
+            ?.groupValues
+            ?.get(1)
+        return when {
+            id != null -> "https://www.youtube.com/watch?v=$id"
+            value.startsWith("http://") || value.startsWith("https://") -> value
+            value.startsWith("//") -> "https:$value"
+            else -> ""
+        }
+    }
 
     fun torrentDetailUrl(id: String): String = "$BASE/torrents-details.php?id=$id"
 
@@ -209,6 +363,66 @@ data class SavedTorrent(
     val location: String,
 )
 
+/** A rating chip that links to its source (IMDb, Rotten Tomatoes, ...). */
+data class MediaRating(
+    val label: String,
+    val value: String,
+    val url: String = "",
+)
+
+/** A director / writer / star name with an optional filmography link. */
+data class MediaCredit(
+    val name: String,
+    val url: String = "",
+)
+
+/** One row of the title page's facts (Released, Seasons, Network, ...). */
+data class SearchFilters(
+    val special: String = "",
+    val categories: Set<String> = emptySet(),
+    val sort: String = "time",
+    val freeleech: Boolean = false,
+    val internalOnly: Boolean = false,
+    val activeOnly: Boolean = false,
+    val yearFrom: String = "",
+    val yearTo: String = "",
+    val minRating: String = "",
+    val deepSearch: Boolean = false,
+    val forumSection: String = "",
+    val genre: String = "",
+)
+
+data class ForumSearchResult(
+    val topicId: String,
+    val title: String,
+    val meta: String,
+)
+
+data class FaqResult(
+    val id: String,
+    val title: String,
+    val url: String,
+)
+
+data class UserResult(
+    val id: String,
+    val username: String,
+    val rank: String,
+    val details: String,
+)
+
+/** The parsed answer of ajsearch.php for one scope. */
+data class SearchResponse(
+    val page: Int,
+    val total: Int? = null,
+    val hasNext: Boolean = false,
+    val torrents: List<Torrent> = emptyList(),
+    val media: List<MediaItem> = emptyList(),
+    val topics: List<ForumSearchResult> = emptyList(),
+    val faqs: List<FaqResult> = emptyList(),
+    val users: List<UserResult> = emptyList(),
+)
+
 // ---------------------------------------------------------------- media models
 
 /** A card from the Movies / TV catalogue: the cover art plus a few facts. */
@@ -229,6 +443,7 @@ data class MediaPage(
     val items: List<MediaItem>,
     val page: Int,
     val hasNext: Boolean,
+    val title: String = "",
 )
 
 /** One release of a movie or episode of a series. */
@@ -261,8 +476,38 @@ data class MediaDetail(
     val director: String,
     val writer: String,
     val imdbUrl: String,
-    val ratings: List<Pair<String, String>>,
-    val torrents: List<MediaTorrent>,
+    val ratings: List<MediaRating> = emptyList(),
+    val torrents: List<MediaTorrent> = emptyList(),
+    val trailerUrl: String = "",
+    val similar: List<MediaItem> = emptyList(),
+    val directors: List<MediaCredit> = emptyList(),
+    val writers: List<MediaCredit> = emptyList(),
+    val cast: List<MediaCredit> = emptyList(),
+    val facts: List<Pair<String, String>> = emptyList(),
+)
+
+/** Who uploaded a torrent, with rank, reputation and badges from its page. */
+data class UploaderInfo(
+    val name: String,
+    val userId: String = "",
+    val rank: String = "",
+    val reputation: String = "",
+    val badges: List<String> = emptyList(),
+    val anonymous: Boolean = false,
+)
+
+/** One list on watchlists.php with the titles saved in it. */
+data class Watchlist(
+    val name: String,
+    val items: List<MediaItem> = emptyList(),
+)
+
+/** One row on featured-torrents.php (current queue or the previous archive). */
+data class FeaturedTorrent(
+    val id: String,
+    val title: String,
+    val addedBy: String = "",
+    val addedOn: String = "",
 )
 
 /** One titled group of torrent facts shown on the detail page. */
@@ -292,6 +537,12 @@ data class TorrentDetail(
     val plot: String = "",
     /** MediaInfo groups (General, Video, Audio, Subtitle) from the description. */
     val mediaInfo: List<DetailSection> = emptyList(),
+    /** Watchable YouTube URL from the page's #trailer-frame, empty when absent. */
+    val trailerUrl: String = "",
+    /** Source page per rating label (IMDb, Rotten Tomatoes, Metacritic, TMDb). */
+    val ratingLinks: Map<String, String> = emptyMap(),
+    /** Uploader strip: name, user id, rank, reputation and badges. */
+    val uploader: UploaderInfo? = null,
 )
 
 /** A card from the site home page's "Exclusives" carousel. */
@@ -593,6 +844,7 @@ object TbdParser {
             items = items.distinctBy { it.id },
             page = page,
             hasNext = pages.any { it > page },
+            title = clean(doc.selectFirst(".content-title h6")?.text()),
         )
     }
 
@@ -668,6 +920,7 @@ object TbdParser {
 
         val flat = info.text()
         val released = section(flat, "Released:", "Director:")
+            .ifEmpty { section(flat, "Premiered:", "Seasons:") }
         val director = section(flat, "Director:", "Writer:")
         val writer = section(flat, "Writer:", "Stars:")
         val stars = section(flat, "Stars:", "Plot:")
@@ -677,11 +930,64 @@ object TbdParser {
 
         val ratings = doc.select(".inl-rating")
             .mapNotNull { block ->
-                val label = block.attr("title").ifBlank { block.attr("data-tippy-content") }
-                val value = block.selectFirst(".rating-val")?.text()?.replace('\u00A0', ' ')?.trim().orEmpty()
-                if (label.isBlank() || value.isBlank()) null else label to value
+                val label = ratingLabel(
+                    block.attr("data-tippy-content").ifBlank { block.attr("title") },
+                )
+                val value = ratingValue(block.selectFirst(".rating-val")?.text().orEmpty())
+                if (label.isEmpty() || value.isEmpty()) return@mapNotNull null
+                val href = block.selectFirst("a[href]")?.attr("href").orEmpty()
+                val url = if (href.startsWith("#")) "" else Tbd.absoluteUrl(href)
+                MediaRating(label = label, value = value, url = url)
             }
-            .distinctBy { it.first }
+            .distinctBy { it.label }
+
+        fun credits(label: String): List<MediaCredit> {
+            val row = info.select(".imdb-data").firstOrNull {
+                cleanText(it.selectFirst(".imdb-data-label")?.text().orEmpty()).trimEnd(':').trim()
+                    .equals(label, ignoreCase = true)
+            } ?: return emptyList()
+            val links = row.select("a[href]").toList().filter { cleanText(it.text()).isNotEmpty() }
+            if (links.isNotEmpty()) {
+                return links.map {
+                    MediaCredit(cleanText(it.text()), Tbd.absoluteUrl(it.attr("href")))
+                }
+            }
+            val copy = row.clone()
+            copy.select(".imdb-data-label, i.material-icons").remove()
+            return cleanText(copy.text()).split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .map { MediaCredit(it) }
+        }
+
+        val facts = info.select(".imdb-data").mapNotNull { row ->
+            val label = cleanText(row.selectFirst(".imdb-data-label")?.text().orEmpty())
+                .trimEnd(':')
+                .trim()
+            val copy = row.clone()
+            copy.select(".imdb-data-label, i.material-icons").remove()
+            val value = cleanText(copy.text())
+            if (label.isEmpty() || value.isEmpty()) null else label to value
+        }.filterNot {
+            it.first.equals("Plot", true) || it.first.equals("Director", true) ||
+                it.first.equals("Writer", true) || it.first.equals("Stars", true)
+        }
+
+        val trailerUrl = doc.selectFirst("#trailer-frame")
+            ?.let { Tbd.trailerWatchUrl(it.attr("src").ifBlank { it.attr("data-src") }) }
+            .orEmpty()
+
+        val similar = mutableListOf<MediaItem>()
+        val similarHeading = doc.select("h6").firstOrNull {
+            cleanText(it.text()).contains("Similar Picks", ignoreCase = true)
+        }
+        var sibling = similarHeading?.closest(".row")?.nextElementSibling()
+        while (sibling != null && similar.isEmpty()) {
+            sibling.select("a[href*='module=torrents']").toList()
+                .filter { it.selectFirst("img.pposter") != null }
+                .forEach { anchor -> parseMediaCard(anchor, kind)?.let { similar += it } }
+            sibling = sibling.nextElementSibling()
+        }
 
         val torrents = (
             doc.select("table.movie-torrents-table tbody tr").mapNotNull { parseMediaTorrent(it) } +
@@ -704,6 +1010,12 @@ object TbdParser {
             imdbUrl = imdbUrl,
             ratings = ratings,
             torrents = torrents,
+            trailerUrl = trailerUrl,
+            similar = similar.distinctBy { it.id },
+            directors = credits("Director"),
+            writers = credits("Writer"),
+            cast = credits("Stars"),
+            facts = facts,
         )
     }
 
@@ -753,6 +1065,153 @@ object TbdParser {
         )
     }
 
+    // ---- Khoj search across scopes ----
+
+    private fun searchTotal(doc: Document): Int? = doc.selectFirst(".kuddus-results-counter")
+        ?.text()
+        ?.let { Regex("\\d[\\d,]*").find(it)?.value?.replace(",", "")?.toIntOrNull() }
+
+    private fun searchHasNext(doc: Document, page: Int): Boolean =
+        doc.select(".aj-paginator[data-paginate-to]")
+            .mapNotNull { it.attr("data-paginate-to").toIntOrNull() }
+            .any { it > page } ||
+            doc.select("a[href*='page=']").mapNotNull {
+                Regex("page=(\\d+)").find(it.attr("href"))?.groupValues?.get(1)?.toIntOrNull()
+            }.any { it > page }
+
+    /** Parses ajsearch.php's answer for the chosen scope. */
+    fun parseSearchResponse(
+        html: String,
+        scope: Tbd.SearchScope,
+        page: Int,
+        kind: Tbd.MediaKind = Tbd.MediaKind.MOVIE,
+    ): SearchResponse {
+        if (scope == Tbd.SearchScope.TORRENTS) {
+            val result = parseSearch(html, page)
+            return SearchResponse(
+                page = page,
+                total = result.total,
+                hasNext = result.hasNext,
+                torrents = result.items,
+            )
+        }
+        val doc = Jsoup.parse(html)
+        val total = searchTotal(doc)
+        val hasNext = searchHasNext(doc, page)
+        return when (scope) {
+            Tbd.SearchScope.MOVIES, Tbd.SearchScope.SERIES -> SearchResponse(
+                page = page,
+                total = total,
+                hasNext = hasNext,
+                media = parseMediaSearch(doc, kind),
+            )
+            Tbd.SearchScope.FORUMS -> SearchResponse(
+                page = page,
+                total = total,
+                hasNext = hasNext,
+                topics = parseForumSearch(doc),
+            )
+            Tbd.SearchScope.FAQ -> SearchResponse(
+                page = page,
+                total = total,
+                hasNext = false,
+                faqs = parseFaqSearch(doc),
+            )
+            Tbd.SearchScope.USERS -> SearchResponse(
+                page = page,
+                total = total,
+                hasNext = hasNext,
+                users = parseUserSearch(doc),
+            )
+            Tbd.SearchScope.TORRENTS -> SearchResponse(page = page)
+        }
+    }
+
+    private fun parseMediaSearch(doc: Document, kind: Tbd.MediaKind): List<MediaItem> =
+        doc.select("table.media-table tr").mapNotNull { row ->
+            val link = row.selectFirst("a.mtitle[href*='module=torrents']") ?: return@mapNotNull null
+            val id = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                ?: return@mapNotNull null
+            val raw = clean(link.text())
+            if (raw.isEmpty()) return@mapNotNull null
+            val yearMatch = Regex("^(.*?)\\s*\\((\\d{4})\\)\\s*$").find(raw)
+            val title = yearMatch?.groupValues?.get(1)?.trim() ?: raw
+            val year = yearMatch?.groupValues?.get(2).orEmpty()
+            val cell = link.parent()
+            val textDivs = cell?.children()?.toList()?.filter {
+                it.tagName() == "div" && it.select(".inl-rating").isEmpty() &&
+                    it.selectFirst("a") == null
+            }?.map { clean(it.text()) }?.filter { it.isNotEmpty() }.orEmpty()
+            val languageDiv = textDivs.firstOrNull { it.startsWith("Language:", true) }
+            val genre = textDivs.firstOrNull {
+                !it.startsWith("Language:", true) && !it.startsWith("Stars:", true) &&
+                    !it.startsWith("Plot:", true)
+            }.orEmpty()
+            val language = languageDiv?.substringAfter(":")?.trim().orEmpty().ifEmpty {
+                if (kind == Tbd.MediaKind.MOVIE &&
+                    textDivs.size >= 2 && !textDivs[1].startsWith("Stars:", true)
+                ) textDivs[1] else ""
+            }
+            val ratingBlock = row.select(".inl-rating").firstOrNull {
+                val tip = it.attr("data-tippy-content").ifBlank { it.attr("data-tooltip") }
+                tip.contains("imdb", true)
+            } ?: row.select(".inl-rating").firstOrNull()
+            val rating = ratingValue(ratingBlock?.selectFirst(".rating-val")?.text().orEmpty())
+
+            MediaItem(
+                id = id,
+                kind = kind,
+                title = title,
+                year = year,
+                posterUrl = Tbd.absoluteUrl(row.selectFirst("img.pposter")?.attr("src").orEmpty()),
+                genres = genre,
+                language = language,
+                rating = rating,
+                stars = "",
+                plot = "",
+            )
+        }.distinctBy { it.id }
+
+    private fun parseForumSearch(doc: Document): List<ForumSearchResult> =
+        doc.select("tr").mapNotNull { row ->
+            val link = row.selectFirst("a[href*='action=viewtopic']") ?: return@mapNotNull null
+            val id = Regex("topicid=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                ?: return@mapNotNull null
+            val title = clean(link.text())
+            if (title.isEmpty()) return@mapNotNull null
+            val spans = row.select("span").map { clean(it.text()) }.filter { it.isNotEmpty() }
+            val meta = if (spans.isNotEmpty()) spans.joinToString("  ·  ")
+            else clean(row.selectFirst("div")?.text().orEmpty())
+            ForumSearchResult(topicId = id, title = title, meta = meta)
+        }.distinctBy { it.topicId }
+
+    private fun parseFaqSearch(doc: Document): List<FaqResult> =
+        doc.select("table.kuddus-faq-table a[href]").mapNotNull { link ->
+            val href = link.attr("href")
+            val id = Regex("id=(\\d+)").find(href)?.groupValues?.get(1) ?: return@mapNotNull null
+            val title = clean(link.text())
+            if (title.isEmpty()) null else FaqResult(id, title, Tbd.absoluteUrl(href))
+        }.distinctBy { it.id }
+
+    private fun parseUserSearch(doc: Document): List<UserResult> =
+        doc.select("a[href*='account-details.php?id=']").mapNotNull { link ->
+            val id = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                ?: return@mapNotNull null
+            val username = clean(link.selectFirst(".tbdrank")?.text() ?: link.text())
+            if (username.isEmpty()) return@mapNotNull null
+            val box = link.parent()?.parent() ?: return@mapNotNull null
+            val lines = box.select("div").map { clean(it.text()) }
+                .filter { it.startsWith("Class:", true) || it.startsWith("Privacy", true) }
+            val rank = lines.firstOrNull { it.startsWith("Class:", true) }
+                ?.substringAfter(":")?.trim().orEmpty()
+            UserResult(
+                id = id,
+                username = username,
+                rank = rank,
+                details = lines.distinct().joinToString("  ·  "),
+            )
+        }.distinctBy { it.id }
+
     // ---- one torrent ----
 
     fun parseTorrentDetail(html: String, id: String, descriptionHtml: String = ""): TorrentDetail {
@@ -798,13 +1257,28 @@ object TbdParser {
         val db = doc.selectFirst(".timdb")
         val ratings = db?.select(".inl-rating").orEmpty().mapNotNull { chip ->
             val label = ratingLabel(chip.attr("data-tippy-content"))
-            val value = cleanText(chip.selectFirst(".rating-val")?.text().orEmpty())
+            val value = ratingValue(chip.selectFirst(".rating-val")?.text().orEmpty())
             if (label.isEmpty() || value.isEmpty() || value.all { !it.isLetterOrDigit() }) {
                 null
             } else {
                 label to value
             }
         }
+
+        val ratingLinks = db?.select(".inl-rating").orEmpty().mapNotNull { chip ->
+            val label = ratingLabel(chip.attr("data-tippy-content"))
+            if (label.isEmpty()) return@mapNotNull null
+            val href = chip.selectFirst("a[href]")?.attr("href").orEmpty()
+            val link = when {
+                href.isBlank() || href.startsWith("#") -> ""
+                else -> Tbd.absoluteUrl(href)
+            }
+            label to link
+        }.toMap()
+
+        val trailerUrl = doc.selectFirst("#trailer-frame")
+            ?.let { Tbd.trailerWatchUrl(it.attr("src").ifBlank { it.attr("data-src") }) }
+            .orEmpty()
 
         val imdbChip = db?.select(".inl-rating").orEmpty().firstOrNull {
             it.attr("data-tippy-content").contains("imdb", ignoreCase = true)
@@ -884,6 +1358,60 @@ object TbdParser {
             facts = facts,
             plot = plot,
             mediaInfo = mediaInfo,
+            trailerUrl = trailerUrl,
+            ratingLinks = ratingLinks,
+            uploader = parseUploader(doc),
+        )
+    }
+
+    /** Reads the Uploaded row: uploader link, rank, reputation points and release badges. */
+    private fun parseUploader(doc: Document): UploaderInfo? {
+        val row = doc.select("table.torrent-info tr").toList().firstOrNull { tr ->
+            val cells = tr.children().toList().filter { it.tagName() == "td" }
+            cells.size >= 2 && cleanText(cells[0].text()).trimEnd(':').trim()
+                .equals("Uploaded", ignoreCase = true)
+        } ?: return null
+        val cell = row.children().toList().filter { it.tagName() == "td" }.getOrNull(1) ?: return null
+
+        val userLink = cell.selectFirst("a[href*='account-details.php']")
+        val rankNode = userLink?.selectFirst(".tbdrank") ?: cell.selectFirst(".tbdrank")
+        val name = cleanText(rankNode?.text().orEmpty())
+            .ifEmpty { cleanText(userLink?.text().orEmpty()) }
+            .ifEmpty { if (cell.text().contains("Anonymous", true)) "Anonymous" else "" }
+        if (name.isEmpty()) return null
+
+        val userId = Regex("id=(\\d+)")
+            .find(userLink?.attr("href").orEmpty())
+            ?.groupValues
+            ?.get(1)
+            .orEmpty()
+        val rankClass = rankNode?.className().orEmpty()
+            .split(Regex("\\s+"))
+            .firstOrNull { it.isNotBlank() && it != "tbdrank" }
+            .orEmpty()
+        val rank = rankClass.split('-', '_')
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
+        val reputation = cleanText(cell.selectFirst("#repu-counter")?.text().orEmpty())
+        val badges = cell.select("img").mapNotNull { img ->
+            val label = img.attr("title").ifBlank { img.attr("alt") }.trim()
+            when {
+                label.isBlank() -> null
+                label.contains("Seedbox", true) -> "Seedbox"
+                label.contains("Internal", true) -> "Internal"
+                label.contains("FreeLeech", true) || label.equals("FL", true) -> "Freeleech"
+                label.contains("Featured", true) -> "Featured"
+                else -> label.takeIf { it.length <= 28 }
+            }
+        }.distinct()
+
+        return UploaderInfo(
+            name = name,
+            userId = userId,
+            rank = rank,
+            reputation = reputation,
+            badges = badges,
+            anonymous = cell.text().contains("Anonymous", true) || userId.isEmpty(),
         )
     }
 
@@ -932,6 +1460,13 @@ object TbdParser {
             val placeholder = value.isEmpty() || value == "..." || value.all { !it.isLetterOrDigit() }
             if (placeholder) null else key to value
         }
+    }
+
+    /** Keeps the score from a rating cell: "7.4 (574.2K votes)" -> "7.4", "69%" -> "69%". */
+    private fun ratingValue(text: String): String {
+        val cleaned = cleanText(text)
+        if (cleaned.isEmpty()) return ""
+        return Regex("^\\s*(\\d+(?:\\.\\d+)?%?)").find(cleaned)?.groupValues?.get(1) ?: cleaned
     }
 
     private fun ratingLabel(raw: String): String {
@@ -1192,6 +1727,86 @@ object TbdParser {
             sections += DetailSection("More details", remaining)
         }
         return sections
+    }
+
+    // ---- watchlists (read-only) ----
+
+    /**
+     * watchlists.php renders one card per watchlist with a table.watchlist-table of poster,
+     * title and year rows. The heading above each table names the list. Empty accounts
+     * simply show "No Watchlist found!".
+     */
+    fun parseWatchlists(html: String, kind: Tbd.MediaKind): List<Watchlist> {
+        val doc = Jsoup.parse(html)
+        val tables = doc.select("table.watchlist-table")
+        if (tables.isEmpty()) return emptyList()
+
+        return tables.mapIndexedNotNull { index, table ->
+            val panel = table.closest(".card-panel") ?: table.parent() ?: doc.body()
+            var heading = panel.selectFirst("h4, h5, h6, .card-title, .content-title")
+            if (heading == null || heading.text().contains("My Watchlists", true)) {
+                var prev = table.previousElementSibling()
+                while (prev != null && heading == null) {
+                    if (prev.tagName() in listOf("h4", "h5", "h6") ||
+                        prev.selectFirst("h4, h5, h6, .card-title") != null
+                    ) {
+                        heading = prev.selectFirst("h4, h5, h6, .card-title") ?: prev
+                    }
+                    prev = prev.previousElementSibling()
+                }
+            }
+            val name = clean(heading?.text()).ifEmpty { "Watchlist ${index + 1}" }
+
+            val items = table.select("a[href*='module=torrents'][href*='id=']").mapNotNull { link ->
+                val id = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                    ?: return@mapNotNull null
+                val title = clean(link.text()).ifEmpty {
+                    link.selectFirst("img[alt]")?.attr("alt").orEmpty()
+                }
+                if (title.isEmpty()) return@mapNotNull null
+                val row = link.closest("tr")
+                val year = Regex("\\((\\d{4})\\)").find(row?.text().orEmpty())?.groupValues?.get(1).orEmpty()
+                val poster = Tbd.absoluteUrl(
+                    row?.selectFirst("img.pposter, img")?.let {
+                        it.attr("data-src").ifBlank { it.attr("src") }
+                    }.orEmpty(),
+                )
+                MediaItem(
+                    id = id,
+                    kind = kind,
+                    title = title,
+                    year = year,
+                    posterUrl = poster,
+                    genres = "",
+                    language = "",
+                    rating = "",
+                    stars = "",
+                    plot = "",
+                )
+            }.distinctBy { it.id }
+
+            Watchlist(name = name, items = items)
+        }
+    }
+
+    // ---- featured torrents archive ----
+
+    /** featured-torrents.php rows: Torrent link, "Added by", "Added on". */
+    fun parseFeatured(html: String): List<FeaturedTorrent> {
+        val doc = Jsoup.parse(html)
+        val rows = doc.select("table.simple-data-table tbody tr").toList()
+            .ifEmpty { doc.select("tr.traversable").toList() }
+        return rows.mapNotNull { row ->
+            val link = row.selectFirst("a[href*='torrents-details.php']") ?: return@mapNotNull null
+            val id = Regex("id=(\\d+)").find(link.attr("href"))?.groupValues?.get(1)
+                ?: return@mapNotNull null
+            val title = clean(link.text())
+            if (title.isEmpty()) return@mapNotNull null
+            val cells = row.children().toList().filter { it.tagName() == "td" }
+            val addedBy = clean(cells.getOrNull(1)?.text())
+            val addedOn = clean(cells.getOrNull(2)?.text())
+            FeaturedTorrent(id = id, title = title, addedBy = addedBy, addedOn = addedOn)
+        }.distinctBy { it.id }
     }
 
     // ---- home page exclusives ----

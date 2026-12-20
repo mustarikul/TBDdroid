@@ -82,15 +82,19 @@ import com.torrentbd.app.ui.ExclusivesScreen
 import com.torrentbd.app.ui.ForumBoardScreen
 import com.torrentbd.app.ui.ForumTopicScreen
 import com.torrentbd.app.ui.ForumsScreen
+import com.torrentbd.app.ui.FeaturedScreen
+import com.torrentbd.app.ui.FilmographyScreen
 import com.torrentbd.app.ui.HomeTorrentsScreen
 import com.torrentbd.app.ui.LoadingScreen
 import com.torrentbd.app.ui.LoginScreen
+import com.torrentbd.app.ui.MediaDetailScreen
 import com.torrentbd.app.ui.NoticeBanner
 import com.torrentbd.app.ui.ProfileAvatar
 import com.torrentbd.app.ui.ProfileScreen
 import com.torrentbd.app.ui.SettingsScreen
 import com.torrentbd.app.ui.TbdTheme
 import com.torrentbd.app.ui.TorrentDetailScreen
+import com.torrentbd.app.ui.WatchlistsScreen
 import com.torrentbd.app.ui.bouncyClickable
 import com.torrentbd.app.ui.rememberReducedMotion
 import kotlinx.coroutines.CancellationException
@@ -157,6 +161,10 @@ private sealed interface Route {
     data class Torrent(val detail: TorrentDetail?, val id: String) : Route
     data class Board(val board: ForumBoard?, val id: String) : Route
     data class Topic(val topic: ForumTopicPage?, val id: String) : Route
+    data class Media(val detail: MediaDetail?, val id: String, val kind: Tbd.MediaKind) : Route
+    data object Filmography : Route
+    data object Watchlists : Route
+    data object Featured : Route
 }
 
 private fun routeKey(route: Route): String = when (route) {
@@ -165,6 +173,10 @@ private fun routeKey(route: Route): String = when (route) {
     is Route.Torrent -> "torrent:${route.id}"
     is Route.Board -> "board:${route.id}"
     is Route.Topic -> "topic:${route.id}"
+    is Route.Media -> "media:${route.kind.name}:${route.id}"
+    Route.Filmography -> "filmography"
+    Route.Watchlists -> "watchlists"
+    Route.Featured -> "featured"
 }
 
 private fun routeRank(route: Route): Int = when (route) {
@@ -182,12 +194,35 @@ private fun peekRouteFor(route: Route, state: UiState): Route? = when (route) {
     is Route.Torrent -> when {
         state.forumTopicId.isNotBlank() -> Route.Topic(state.forumTopic, state.forumTopicId)
         state.forumId.isNotBlank() -> Route.Board(state.forumBoard, state.forumId)
+        state.mediaDetailId.isNotBlank() ->
+            Route.Media(state.mediaDetail, state.mediaDetailId, state.mediaDetailKind)
         else -> Route.Tab(state.tab)
     }
     is Route.Topic ->
         if (state.forumId.isNotBlank()) Route.Board(state.forumBoard, state.forumId)
         else Route.Tab(state.tab)
-    is Route.Board, Route.Profile -> Route.Tab(state.tab)
+    is Route.Media -> when {
+        state.watchlistsOpen -> Route.Watchlists
+        state.filmographyOpen -> Route.Filmography
+        else -> Route.Tab(state.tab)
+    }
+    Route.Filmography ->
+        if (state.mediaDetailId.isNotBlank()) {
+            Route.Media(state.mediaDetail, state.mediaDetailId, state.mediaDetailKind)
+        } else Route.Tab(state.tab)
+    Route.Profile -> when {
+        state.torrentDetailId.isNotBlank() ->
+            Route.Torrent(state.torrentDetail, state.torrentDetailId)
+        state.forumTopicId.isNotBlank() -> Route.Topic(state.forumTopic, state.forumTopicId)
+        state.forumId.isNotBlank() -> Route.Board(state.forumBoard, state.forumId)
+        state.mediaDetailId.isNotBlank() ->
+            Route.Media(state.mediaDetail, state.mediaDetailId, state.mediaDetailKind)
+        state.filmographyOpen -> Route.Filmography
+        state.watchlistsOpen -> Route.Watchlists
+        state.featuredOpen -> Route.Featured
+        else -> Route.Tab(state.tab)
+    }
+    is Route.Board, Route.Watchlists, Route.Featured -> Route.Tab(state.tab)
     is Route.Tab -> null
 }
 
@@ -215,13 +250,18 @@ private fun AppRoot(vm: MainViewModel) {
 
         else -> {
             val route: Route = when {
+                state.showProfile -> Route.Profile
                 state.torrentDetailId.isNotBlank() ->
                     Route.Torrent(state.torrentDetail, state.torrentDetailId)
                 state.forumTopicId.isNotBlank() ->
                     Route.Topic(state.forumTopic, state.forumTopicId)
                 state.forumId.isNotBlank() ->
                     Route.Board(state.forumBoard, state.forumId)
-                state.showProfile -> Route.Profile
+                state.mediaDetailId.isNotBlank() && !state.filmographyActive ->
+                    Route.Media(state.mediaDetail, state.mediaDetailId, state.mediaDetailKind)
+                state.filmographyOpen -> Route.Filmography
+                state.watchlistsOpen -> Route.Watchlists
+                state.featuredOpen -> Route.Featured
                 else -> Route.Tab(state.tab)
             }
 
@@ -230,6 +270,10 @@ private fun AppRoot(vm: MainViewModel) {
                 is Route.Torrent -> vm::closeTorrent
                 is Route.Topic -> vm::closeForumTopic
                 is Route.Board -> vm::closeForumBoard
+                is Route.Media -> vm::closeMediaDetail
+                Route.Filmography -> vm::closeFilmography
+                Route.Watchlists -> vm::closeWatchlists
+                Route.Featured -> vm::closeFeatured
                 is Route.Tab -> null
             }
 
@@ -398,6 +442,10 @@ private fun RouteContent(route: Route, state: UiState, vm: MainViewModel) {
         is Route.Torrent -> TorrentDetailScreen(route.detail, state, vm)
         is Route.Topic -> ForumTopicScreen(state, vm, route.topic)
         is Route.Board -> ForumBoardScreen(state, vm, route.board)
+        is Route.Media -> MediaDetailScreen(route.detail, state, vm)
+        Route.Filmography -> FilmographyScreen(state, vm)
+        Route.Watchlists -> WatchlistsScreen(state, vm)
+        Route.Featured -> FeaturedScreen(state, vm)
         is Route.Tab -> when (route.index) {
             0 -> ExclusivesScreen(state, vm)
             1 -> HomeTorrentsScreen(state, vm)
