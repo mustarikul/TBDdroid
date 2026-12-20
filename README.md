@@ -4,7 +4,7 @@ An unofficial, personal Android client for browsing TorrentBD: the Exclusives sh
 home-page Torrents feed, search, torrent details, your live Activity, the forums, and
 downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.7.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.8.0 · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
 
 ## Features
 
@@ -135,5 +135,8 @@ export PATH="$JAVA_HOME/bin:$PATH"
 
 The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
 
-A GitHub Actions workflow (`.github/workflows/android.yml`) also builds a debug APK on every
-push to `main` or `master`; download it from the run's **Artifacts** section.
+A GitHub Actions workflow (`.github/workflows/android.yml`) builds a signed, versioned APK on
+every push to `main` or `master`, then uploads it to the matching GitHub release. It uses the
+`TBBDROID_SIGNING_KEYSTORE_BASE64` Actions secret to keep update signatures consistent. On the
+machine holding the matching debug keystore, run `scripts/configure-github-signing.sh` to set
+that secret without printing its contents. The run also keeps a temporary APK artifact.

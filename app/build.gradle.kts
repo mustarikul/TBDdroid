@@ -11,11 +11,28 @@ android {
         applicationId = "com.torrentbd.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.7.0"
+        versionCode = 8
+        versionName = "0.8.0"
+    }
+
+    signingConfigs {
+        create("updateKey") {
+            val keyPath = System.getenv("TBBDROID_SIGNING_KEYSTORE")
+            if (!keyPath.isNullOrBlank()) {
+                storeFile = file(keyPath)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
     }
 
     buildTypes {
+        getByName("debug") {
+            if (!System.getenv("TBBDROID_SIGNING_KEYSTORE").isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("updateKey")
+            }
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

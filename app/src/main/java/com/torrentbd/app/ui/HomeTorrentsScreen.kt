@@ -16,11 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -36,7 +32,7 @@ import com.torrentbd.app.UiState
 
 /**
  * The Torrents tab mirrors the website's own home-page block: All / Staff Picks / Trending,
- * category filters, a paged list and the search shortcut.
+ * category filters and a paged list. Search is available in its own tab.
  */
 @Composable
 fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
@@ -53,10 +49,6 @@ fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { vm.selectTab(2) }) {
-                Icon(Icons.Default.Search, contentDescription = "Search torrents")
-            }
         }
 
         LazyRow(
