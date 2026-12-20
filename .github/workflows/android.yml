@@ -5,8 +5,11 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  build:
+  build-and-release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,8 +21,31 @@ jobs:
         with:
           gradle-version: '8.7'
       - run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Prepare versioned APK
+        id: apk
+        shell: bash
+        run: |
+          version="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          test -n "$version"
+          apk="app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$apk"
+          named="app/build/outputs/apk/debug/TBDdroid-${version}.apk"
+          cp "$apk" "$named"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "apk=$named" >> "$GITHUB_OUTPUT"
+      - name: Create or update GitHub release and attach APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.apk.outputs.version }}
+          APK: ${{ steps.apk.outputs.apk }}
+        run: |
+          tag="v${VERSION}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title "TBDdroid ${VERSION}" --notes "Automated Android build from commit ${GITHUB_SHA}."
+          fi
+          gh release upload "$tag" "$APK" --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: tbddroid-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.apk.outputs.apk }}
           if-no-files-found: error
