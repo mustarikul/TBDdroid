@@ -80,8 +80,13 @@ class TbdSession(context: Context) {
     }
 
     suspend fun torrentDetail(id: String): TorrentDetail {
-        val html = getHtml(Tbd.torrentDetailUrl(id))
-        return TbdParser.parseTorrentDetail(html, id)
+        val pageUrl = Tbd.torrentDetailUrl(id)
+        val html = getHtml(pageUrl)
+        // The description (MediaInfo, screenshots) is injected by ajloaddescr.php after load.
+        val description = runCatching {
+            postForm(Tbd.AJAX_DESCRIPTION, listOf("i" to id), pageUrl)
+        }.getOrDefault("")
+        return TbdParser.parseTorrentDetail(html, id, description)
     }
 
     suspend fun exclusives(): List<Exclusive> {

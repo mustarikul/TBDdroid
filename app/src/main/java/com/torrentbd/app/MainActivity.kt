@@ -61,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -169,6 +170,25 @@ private fun routeRank(route: Route): Int = when (route) {
     else -> TABS.size
 }
 
+/**
+ * The screen the pending back action reveals. The view model derives routes from the open
+ * ids, so the destination underneath a detail screen is fully known while the predictive
+ * back gesture is still running; that lets the real previous screen sit behind the one
+ * sliding away, as in Material 3 Expressive predictive back.
+ */
+private fun peekRouteFor(route: Route, state: UiState): Route? = when (route) {
+    is Route.Torrent -> when {
+        state.forumTopicId.isNotBlank() -> Route.Topic(state.forumTopic, state.forumTopicId)
+        state.forumId.isNotBlank() -> Route.Board(state.forumBoard, state.forumId)
+        else -> Route.Tab(state.tab)
+    }
+    is Route.Topic ->
+        if (state.forumId.isNotBlank()) Route.Board(state.forumBoard, state.forumId)
+        else Route.Tab(state.tab)
+    is Route.Board, Route.Profile -> Route.Tab(state.tab)
+    is Route.Tab -> null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppRoot(vm: MainViewModel) {
@@ -213,9 +233,12 @@ private fun AppRoot(vm: MainViewModel) {
 
             val backProgress = remember { Animatable(0f) }
             val stopSpring = spring<Float>(
-                dampingRatio = 0.85f,
-                stiffness = Spring.StiffnessMedium,
+                dampingRatio = 0.82f,
+                stiffness = Spring.StiffnessMediumLow,
             )
+            // Recompose only when the gesture crosses the threshold, not on every frame.
+            val showPeek by remember { derivedStateOf { backProgress.value > 0.01f } }
+            val peekRoute = if (showPeek) peekRouteFor(route, state) else null
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 PredictiveBackHandler(enabled = goBack != null) { progress ->
@@ -223,9 +246,14 @@ private fun AppRoot(vm: MainViewModel) {
                         progress.collect { event ->
                             backProgress.snapTo(event.progress.coerceIn(0f, 1f))
                         }
+                        // Committed: let the screen finish gliding away, then swap routes.
+                        if (!reduced) {
+                            backProgress.animateTo(1f, tween(140, easing = FastOutSlowInEasing))
+                        }
+                        backProgress.snapTo(0f)
                         goBack?.invoke()
-                        backProgress.animateTo(0f, stopSpring)
                     } catch (cancelled: CancellationException) {
+                        // Released early: the screen springs back into place.
                         backProgress.animateTo(0f, stopSpring)
                         throw cancelled
                     }
@@ -235,18 +263,44 @@ private fun AppRoot(vm: MainViewModel) {
             }
             LaunchedEffect(routeKey(route)) { backProgress.snapTo(0f) }
 
-            Scaffold(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val progress = backProgress.value
-                        val scale = 1f - progress * 0.07f
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = progress * 14.dp.toPx()
+            Box(Modifier.fillMaxSize()) {
+                // The real destination underneath peeks out while the current screen shrinks,
+                // slides and rounds its corners under the finger (M3 Expressive predictive back).
+                if (peekRoute != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                val progress = backProgress.value.coerceIn(0f, 1f)
+                                val scale = 0.94f + progress * 0.06f
+                                scaleX = scale
+                                scaleY = scale
+                            },
+                    ) {
+                        PeekScreen(route = peekRoute, state = state, vm = vm, reduced = reduced)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    alpha = 0.06f + backProgress.value.coerceIn(0f, 1f) * 0.26f
+                                }
+                                .background(MaterialTheme.colorScheme.scrim),
+                        )
                     }
-                    .clip(RoundedCornerShape((backProgress.value * 28).dp)),
-                topBar = {
+                }
+                Scaffold(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val progress = backProgress.value.coerceIn(0f, 1f)
+                            val scale = 1f - progress * 0.1f
+                            scaleX = scale
+                            scaleY = scale
+                            translationX = progress * 20.dp.toPx()
+                            shape = RoundedCornerShape((progress * 32f).dp)
+                            clip = true
+                        },
+                    topBar = {
                     TbdTopBar(
                         showBack = goBack != null,
                         reduced = reduced,
@@ -289,42 +343,32 @@ private fun AppRoot(vm: MainViewModel) {
                             if (reduced) {
                                 fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                             } else {
+                                // Enter springs forward in Expressive style; the outgoing
+                                // screen glides gently in the same direction as the gesture.
                                 val enter = slideInHorizontally(
-                                    animationSpec = tween(
-                                        durationMillis = 220,
-                                        easing = FastOutSlowInEasing,
+                                    animationSpec = spring(
+                                        dampingRatio = 0.86f,
+                                        stiffness = Spring.StiffnessMediumLow,
                                     ),
                                     initialOffsetX = { width ->
-                                        if (forward) width / 12 else -width / 12
+                                        if (forward) width / 8 else -width / 10
                                     },
-                                ) + fadeIn(tween(150))
+                                ) + fadeIn(tween(200))
                                 val exit = slideOutHorizontally(
                                     animationSpec = tween(
-                                        durationMillis = 180,
+                                        durationMillis = 200,
                                         easing = FastOutSlowInEasing,
                                     ),
                                     targetOffsetX = { width ->
-                                        if (forward) -width / 16 else width / 16
+                                        if (forward) -width / 18 else width / 14
                                     },
-                                ) + fadeOut(tween(120))
+                                ) + fadeOut(tween(150))
                                 enter togetherWith exit
                             }
                         },
                         label = "screenTransition",
                     ) { current ->
-                        when (current) {
-                            Route.Profile -> ProfileScreen(state, vm)
-                            is Route.Torrent -> TorrentDetailScreen(current.detail, state, vm)
-                            is Route.Topic -> ForumTopicScreen(state, vm, current.topic)
-                            is Route.Board -> ForumBoardScreen(state, vm, current.board)
-                            is Route.Tab -> when (current.index) {
-                                0 -> ExclusivesScreen(state, vm)
-                                1 -> HomeTorrentsScreen(state, vm)
-                                2 -> BrowseScreen(state, vm)
-                                3 -> ForumsScreen(state, vm)
-                                else -> SettingsScreen(state, vm)
-                            }
-                        }
+                        RouteContent(route = current, state = state, vm = vm)
                     }
                     // Floating over the body instead of taking layout space, so showing
                     // or dismissing a notice never pushes the screen contents around.
@@ -335,7 +379,72 @@ private fun AppRoot(vm: MainViewModel) {
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
                 }
+                }
             }
+        }
+    }
+}
+
+/** The body of a route, shared by the live screen and the predictive-back peek. */
+@Composable
+private fun RouteContent(route: Route, state: UiState, vm: MainViewModel) {
+    when (route) {
+        Route.Profile -> ProfileScreen(state, vm)
+        is Route.Torrent -> TorrentDetailScreen(route.detail, state, vm)
+        is Route.Topic -> ForumTopicScreen(state, vm, route.topic)
+        is Route.Board -> ForumBoardScreen(state, vm, route.board)
+        is Route.Tab -> when (route.index) {
+            0 -> ExclusivesScreen(state, vm)
+            1 -> HomeTorrentsScreen(state, vm)
+            2 -> BrowseScreen(state, vm)
+            3 -> ForumsScreen(state, vm)
+            else -> SettingsScreen(state, vm)
+        }
+    }
+}
+
+/**
+ * A non-interactive copy of the destination behind a predictive back gesture: the same
+ * chrome (logo bar, profile bubble, tab bar) and body, drawn underneath the live screen.
+ * It sits below the live Scaffold which still receives all touch input.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PeekScreen(route: Route, state: UiState, vm: MainViewModel, reduced: Boolean) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            TbdTopBar(
+                showBack = route !is Route.Tab,
+                reduced = reduced,
+                onBack = {},
+                profile = {
+                    ProfileBubble(
+                        state = state,
+                        selected = route == Route.Profile,
+                        onClick = {},
+                    )
+                },
+            )
+        },
+        bottomBar = {
+            if (route is Route.Tab) {
+                NavigationBar {
+                    TABS.forEachIndexed { index, tab ->
+                        NavigationBarItem(
+                            selected = state.tab == index,
+                            onClick = {},
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) },
+                            alwaysShowLabel = true,
+                        )
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            RouteContent(route = route, state = state, vm = vm)
         }
     }
 }

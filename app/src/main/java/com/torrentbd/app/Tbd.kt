@@ -7,9 +7,12 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
+import org.jsoup.nodes.TextNode
 import java.io.File
 import java.io.IOException
+import java.text.Normalizer
 
 /** Endpoints and constants verified against the live site. */
 object Tbd {
@@ -21,6 +24,7 @@ object Tbd {
     const val FORUMS_PAGE = "$BASE/forums.php"
     const val AJAX_SEARCH = "/ajsearch.php"
     const val AJAX_TORRENTS = "/ajgettorrents.php"
+    const val AJAX_DESCRIPTION = "/ajloaddescr.php"
 
     /** Required by ajsearch.php; without it the endpoint answers 200 with an empty body. */
     const val SPECIAL_FILTER = "all_torrent"
@@ -280,6 +284,14 @@ data class TorrentDetail(
     val imdbUrl: String = "",
     val screenshots: List<String> = emptyList(),
     val sections: List<DetailSection> = emptyList(),
+    /** Site rating row: IMDb, Rotten Tomatoes, Metacritic, TMDb, TBD users. */
+    val ratings: List<Pair<String, String>> = emptyList(),
+    /** Facts from the matched movie / series record (Premiered, Seasons, Director, ...). */
+    val facts: List<Pair<String, String>> = emptyList(),
+    /** The record's plot summary. */
+    val plot: String = "",
+    /** MediaInfo groups (General, Video, Audio, Subtitle) from the description. */
+    val mediaInfo: List<DetailSection> = emptyList(),
 )
 
 /** A card from the site home page's "Exclusives" carousel. */
@@ -363,7 +375,10 @@ data class ForumPost(
     val posted: String,
     val body: String,
     val likes: String,
+    /** Text of the quoted post when this reply quotes one (div.quote-block / blockquote). */
     val quote: String = "",
+    /** Author named in the quote's title line, when the site provides it. */
+    val quoteAuthor: String = "",
 )
 
 data class ForumTopicPage(
@@ -740,26 +755,10 @@ object TbdParser {
 
     // ---- one torrent ----
 
-    fun parseTorrentDetail(html: String, id: String): TorrentDetail {
+    fun parseTorrentDetail(html: String, id: String, descriptionHtml: String = ""): TorrentDetail {
         val doc = Jsoup.parse(html)
 
-        val info = doc.select("table.torrent-info tr").mapNotNull { row ->
-            val text = row.text().trim()
-            val colon = text.indexOf(':')
-            if (colon <= 0) {
-                null
-            } else {
-                val key = text.substring(0, colon).trim()
-                val value = text.substring(colon + 1).trim()
-                // Some rows are only Material icon ligatures (Subtitle, Swarm Speed, Stats).
-                val iconJunk = listOf(
-                    "more_horiz", "arrow_drop_up", "arrow_drop_down", "arrow_drop",
-                    "visibility", "card_giftcard", "file_download", "info_outline",
-                )
-                val junk = iconJunk.any { value.contains(it) }
-                if (key.isEmpty() || value.isEmpty() || junk) null else key to value
-            }
-        }
+        val info = parseTorrentInfo(doc)
 
         val files = doc.select("table.striped tr").drop(1).mapNotNull { row ->
             val cells = row.children().toList().filter { it.tagName() == "td" }
@@ -780,35 +779,93 @@ object TbdParser {
 
         val poster = doc.selectFirst("img.pposter")?.attr("src").orEmpty()
 
-        val description = doc.selectFirst(
-            "#torrent-description, .torrent-description, div.torrent-desc, #torrent-desc, " +
-                "#description, .torrent-details-description, .description",
-        )?.text()?.let { cleanText(it) }.orEmpty()
+        // The description (MediaInfo, screenshots, notes) is not in the page HTML: the site
+        // injects it from ajloaddescr.php. Fall back to an inline container if one exists.
+        val descRoot: Element? = if (descriptionHtml.isNotBlank()) {
+            Jsoup.parse(descriptionHtml).body()
+        } else {
+            doc.selectFirst(
+                "#torrent-description, .torrent-description, div.torrent-desc, #torrent-desc, " +
+                    ".torrent-details-description, .description",
+            ) ?: doc.selectFirst("#description")?.takeIf { it.selectFirst("img, .bbcc-mictr") != null }
+        }
 
-        val imdbUrl = doc.selectFirst("a[href*='imdb.com/title']")
+        val description = descRoot?.let(::describeBlock).orEmpty()
+        val mediaInfo = descRoot?.let(::parseMediaInfo).orEmpty()
+        val screenshots = descRoot?.let { collectScreenshots(it, poster) }.orEmpty()
+
+        // Ratings block beside the poster: IMDb, Rotten Tomatoes, Metacritic, TMDb, TBD users.
+        val db = doc.selectFirst(".timdb")
+        val ratings = db?.select(".inl-rating").orEmpty().mapNotNull { chip ->
+            val label = ratingLabel(chip.attr("data-tippy-content"))
+            val value = cleanText(chip.selectFirst(".rating-val")?.text().orEmpty())
+            if (label.isEmpty() || value.isEmpty() || value.all { !it.isLetterOrDigit() }) {
+                null
+            } else {
+                label to value
+            }
+        }
+
+        val imdbChip = db?.select(".inl-rating").orEmpty().firstOrNull {
+            it.attr("data-tippy-content").contains("imdb", ignoreCase = true)
+        }
+
+        val imdbUrl = imdbChip?.selectFirst("a[href*='imdb.com/title']")
             ?.attr("href")
             ?.takeIf { it.isNotBlank() }
             ?.let { Tbd.absoluteUrl(it) }
-            ?: info.firstNotNullOfOrNull { (_, value) ->
-                Regex("https?://(?:www\\.)?imdb\\.com/title/[^\\s]+")
-                    .find(value)
-                    ?.value
-            }.orEmpty()
+            ?: doc.selectFirst("a[href*='imdb.com/title']")
+                ?.attr("href")
+                ?.takeIf { it.isNotBlank() }
+                ?.let { Tbd.absoluteUrl(it) }
+                ?: info.firstNotNullOfOrNull { (_, value) ->
+                    Regex("https?://(?:www\\.)?imdb\\.com/title/[^\\s]+")
+                        .find(value)
+                        ?.value
+                }.orEmpty()
 
-        val imdbRating = info.firstOrNull { it.first.contains("imdb", ignoreCase = true) }
-            ?.second
-            ?.takeUnless { it.contains("imdb.com", ignoreCase = true) }
-            ?.let(::ratingNumber)
-            ?: doc.selectFirst("[itemprop=ratingValue]")
-                ?.let { it.attr("content").ifBlank { it.text() } }
-                ?.let(::ratingNumber)
-            ?: Regex("IMDb(?:\\s*Rating)?\\s*[:\\-]?\\s*(\\d{1,2}(?:\\.\\d{1,2})?)", RegexOption.IGNORE_CASE)
-                .find(doc.text())
-                ?.groupValues
-                ?.getOrNull(1)
-                .orEmpty()
+        val imdbRating = imdbChip?.selectFirst(".rating-val")?.text()?.let(::ratingNumber).orEmpty()
+            .ifEmpty {
+                info.firstOrNull { it.first.contains("imdb", ignoreCase = true) }
+                    ?.second
+                    ?.takeUnless { it.contains("imdb.com", ignoreCase = true) }
+                    ?.let(::ratingNumber)
+                    .orEmpty()
+            }
+            .ifEmpty {
+                doc.selectFirst("[itemprop=ratingValue]")
+                    ?.let { it.attr("content").ifBlank { it.text() } }
+                    ?.let(::ratingNumber)
+                    .orEmpty()
+            }
+            .ifEmpty {
+                Regex("IMDb(?:\\s*Rating)?\\s*[:\\-]?\\s*(\\d{1,2}(?:\\.\\d{1,2})?)", RegexOption.IGNORE_CASE)
+                    .find(doc.text())
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    .orEmpty()
+            }
 
-        val screenshots = collectScreenshots(doc, poster)
+        // Facts from the matched movie / series record (TV and movie pages share .imdb-data).
+        val allFacts = mutableListOf<Pair<String, String>>()
+        db?.let { block ->
+            val headings = block.children().toList().filter { it.tagName() == "h6" }
+                .map { cleanText(it.text()) }
+                .filter { it.isNotEmpty() }
+            if (headings.isNotEmpty()) allFacts += "Genre" to headings[0]
+            if (headings.size > 1) allFacts += "Language" to headings[1]
+            block.select(".imdb-data").forEach { row ->
+                val label = cleanText(row.selectFirst(".imdb-data-label")?.text().orEmpty())
+                    .trimEnd(':')
+                    .trim()
+                val copy = row.clone()
+                copy.select(".imdb-data-label, i.material-icons").remove()
+                val value = cleanText(copy.text())
+                if (label.isNotEmpty() && value.isNotEmpty()) allFacts += label to value
+            }
+        }
+        val plot = allFacts.firstOrNull { it.first.equals("Plot", ignoreCase = true) }?.second.orEmpty()
+        val facts = allFacts.filterNot { it.first.equals("Plot", ignoreCase = true) }
         val sections = sectionizeDetail(info)
 
         return TorrentDetail(
@@ -823,7 +880,168 @@ object TbdParser {
             imdbUrl = imdbUrl,
             screenshots = screenshots,
             sections = sections,
+            ratings = ratings,
+            facts = facts,
+            plot = plot,
+            mediaInfo = mediaInfo,
         )
+    }
+
+    /**
+     * Reads table.torrent-info without losing what only lives in attributes: language names
+     * sit in data-tippy-content, badges such as Freeleech in img[alt], and the stats row in
+     * div.stats[data-tooltip]. Rows that only hold a script-driven placeholder are dropped.
+     */
+    private fun parseTorrentInfo(doc: Document): List<Pair<String, String>> {
+        val iconJunk = setOf(
+            "more_horiz", "arrow_drop_up", "arrow_drop_down", "arrow_drop",
+            "visibility", "card_giftcard", "file_download", "info_outline",
+            "open_in_new", "check", "close",
+        )
+        return doc.select("table.torrent-info tr").mapNotNull { row ->
+            val cells = row.children().filter { it.tagName() == "td" }
+            if (cells.size < 2) return@mapNotNull null
+            val key = cleanText(cells[0].text()).trimEnd(':').trim()
+            if (key.isEmpty()) return@mapNotNull null
+            val cell = cells[1]
+
+            val stats = cell.select(".stats").mapNotNull { stat ->
+                val label = stat.attr("data-tooltip").trim()
+                val number = cleanText(stat.text()).filter { it.isDigit() || it == '.' || it == ',' }
+                if (label.isEmpty() || number.isEmpty()) null else "$label $number"
+            }
+            val tips = cell.select("[data-tippy-content]").map { it.attr("data-tippy-content").trim() }
+                .filter { it.isNotEmpty() && it !in iconJunk }
+
+            val value: String = when {
+                stats.isNotEmpty() -> stats.joinToString(" · ")
+                tips.isNotEmpty() -> tips.distinct().joinToString(", ")
+                else -> {
+                    val copy = cell.clone()
+                    copy.select("i.material-icons, script, style").remove()
+                    val badges = copy.select("img[alt]").map { it.attr("alt").trim() }
+                        .filter { it.isNotEmpty() && it.length <= 28 }
+                        .distinct()
+                    copy.select("img, .tooltipped").remove()
+                    val text = cleanText(copy.text())
+                    listOf(text, badges.joinToString(" · ").takeIf { badges.isNotEmpty() }.orEmpty())
+                        .filter { it.isNotEmpty() }
+                        .joinToString(" · ")
+                }
+            }
+            val placeholder = value.isEmpty() || value == "..." || value.all { !it.isLetterOrDigit() }
+            if (placeholder) null else key to value
+        }
+    }
+
+    private fun ratingLabel(raw: String): String {
+        val lower = raw.lowercase()
+        return when {
+            lower.contains("imdb") -> "IMDb"
+            lower.contains("rotten") || lower.contains("tomatometer") -> "Rotten Tomatoes"
+            lower.contains("metascore") || lower.contains("metacritic") -> "Metacritic"
+            lower.contains("tmdb") -> "TMDb"
+            lower.contains("tvmaze") -> "TVmaze"
+            lower.contains("tbd") || lower.contains("site") -> "TBD Users"
+            else -> raw.trim()
+        }
+    }
+
+    /**
+     * MediaInfo block inside the site description:
+     *   div.bbcc-mictr > h6.sh6 (GENERAL) + div.dvv (File name) + text + br ...
+     * Each h6 starts a group; each div.dvv labels the text that follows it.
+     */
+    private fun parseMediaInfo(root: Element): List<DetailSection> {
+        val result = mutableListOf<DetailSection>()
+        root.select(".bbcc-mictr").forEach { block ->
+            var title = "Media info"
+            val rows = mutableListOf<Pair<String, String>>()
+            var label: String? = null
+            val buffer = StringBuilder()
+
+            fun flushValue() {
+                val current = label
+                if (current != null) {
+                    val value = cleanText(buffer.toString())
+                    if (value.isNotEmpty()) rows += current to value
+                }
+                label = null
+                buffer.setLength(0)
+            }
+
+            fun flushGroup() {
+                flushValue()
+                if (rows.isNotEmpty()) {
+                    result += DetailSection(title, rows.toList())
+                    rows.clear()
+                }
+            }
+
+            block.childNodes().forEach { node ->
+                when {
+                    node is Element && node.tagName() == "h6" -> {
+                        flushGroup()
+                        title = cleanText(node.text()).lowercase()
+                            .split(" ")
+                            .filter { it.isNotEmpty() }
+                            .joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
+                            .ifEmpty { "Media info" }
+                    }
+                    node is Element && node.hasClass("dvv") -> {
+                        flushValue()
+                        label = cleanText(node.text())
+                    }
+                    node is TextNode -> buffer.append(node.text())
+                    node is Element -> buffer.append(' ')
+                }
+            }
+            flushGroup()
+        }
+        return result
+    }
+
+    private fun htmlBlockText(node: Element): String {
+        val copy = node.clone()
+        copy.select("br").forEach { it.replaceWith(TextNode("\n")) }
+        // Block elements do not carry line breaks in their text, so give each one a break.
+        copy.select("p, div, li, h1, h2, h3, h4, h5, h6, blockquote, center, tr").forEach { block ->
+            block.appendChild(TextNode("\n"))
+        }
+        return copy.wholeText()
+            .replace('\u00A0', ' ')
+            .lines()
+            .joinToString("\n") { it.trim() }
+            .replace(Regex("\n{3,}"), "\n\n")
+            .trim()
+    }
+
+    /**
+     * The description usually is a banner, MediaInfo and screenshots wrapped in decorative
+     * ASCII art. Strip the blocks parsed elsewhere and keep only lines that read as prose.
+     */
+    private fun describeBlock(root: Element): String {
+        val copy = root.clone()
+        copy.select(
+            ".bbcc-mictr, .bbcc-cspoilerblock, .bbcc-cspoilertrg, .miraw, marquee, hr, img, " +
+                "script, style, noscript, iframe, .exclusives",
+        ).remove()
+        val raw = Normalizer.normalize(htmlBlockText(copy), Normalizer.Form.NFKC)
+        val kept = raw.lines().mapNotNull { line ->
+            val text = line.replace(Regex("\\s{2,}"), " ").trim()
+            if (text.length < 3) return@mapNotNull null
+            if (looksLikeMediainfo(text)) return@mapNotNull null
+            // Decorative headings set in exotic Unicode letter styles are not prose.
+            if (text.count { it.code < 128 }.toFloat() / text.length < 0.5f) return@mapNotNull null
+            val readable = text.count { it.isLetterOrDigit() }.toFloat() / text.length
+            if (readable < 0.55f) return@mapNotNull null
+            if (text.equals("screenshot", true) || text.equals("screenshots", true)) return@mapNotNull null
+            val words = text.split(Regex("\\s+")).size
+            val sentence = text.endsWith(".") || text.endsWith("!") || text.endsWith("?")
+            if (words < 3 && !sentence) return@mapNotNull null
+            text
+        }
+        return kept.joinToString("\n").take(1500).trim()
     }
 
     private fun cleanText(text: String): String =
@@ -837,10 +1055,13 @@ object TbdParser {
     }
 
     /**
-     * Screenshots live in a few different containers around the description. Collect
-     * lazy-loaded data-src / lightbox links too, dropping site chrome and the poster.
+     * Screenshots live in the description, usually right below a decorative "screenshots"
+     * heading (often fancy Unicode letters) inside one <center> gallery. Only that gallery
+     * is taken so the uploader's banner before it and any greeting image after it stay out.
+     * Descriptions without the heading fall back to every description image except the
+     * leading banner.
      */
-    private fun collectScreenshots(doc: org.jsoup.nodes.Document, poster: String): List<String> {
+    private fun collectScreenshots(root: Element, poster: String): List<String> {
         val found = LinkedHashSet<String>()
         val posterPath = poster.substringAfter("://", poster).substringAfter('/', "")
         fun add(raw: String) {
@@ -859,25 +1080,78 @@ object TbdParser {
             if (posterPath.isNotBlank() && value.contains(posterPath)) return
             found += Tbd.absoluteUrl(value)
         }
-
-        doc.select(
-            "#screenshots img, .screenshots img, .torrent-screenshots img, " +
-                ".torrent-screenshot img, .screenshot img, a[data-lightbox] img, " +
-                "a[data-fancybox] img, .gallery img, .torrent-description img, " +
-                "#torrent-description img, .torrent-desc img, .description img",
-        ).forEach { img ->
-            val raw = img.attr("data-src").ifBlank { img.attr("data-original") }
-                .ifBlank { img.attr("src") }
-            add(raw)
+        fun addImage(img: Element) {
+            add(img.attr("data-src").ifBlank { img.attr("data-original") }.ifBlank { img.attr("src") })
             val link = img.closest("a")?.attr("href").orEmpty()
-            if (link.isNotBlank()) add(link)
+            if (link.isNotBlank() && !link.startsWith("#")) add(link)
         }
-        doc.select(
-            "#screenshots a[href], .screenshots a[href], .torrent-screenshots a[href], " +
-                ".gallery a[href]",
-        ).forEach { anchor -> add(anchor.attr("href")) }
+        fun usable(img: Element): Boolean = img.parents().none {
+            it.hasClass("bbcc-mictr") || it.hasClass("bbcc-cspoilerblock") || it.hasClass("bbcc-cspoilertrg")
+        }
 
+        val all = root.allElements
+        val headingIndex = all.indexOfFirst { el ->
+            el.children().isEmpty() && el.tagName() != "img" && run {
+                val letters = Normalizer.normalize(el.text(), Normalizer.Form.NFKC)
+                    .lowercase()
+                    .filter(Char::isLetter)
+                letters == "screenshots" || letters == "screenshot"
+            }
+        }
+
+        if (headingIndex >= 0) {
+            val gallery = all.drop(headingIndex + 1).firstOrNull { el ->
+                el.tagName() == "center" && el.select("img").isNotEmpty()
+            }
+            if (gallery != null) {
+                gallery.select("img").forEach { if (usable(it)) addImage(it) }
+                gallery.select("a[href]").forEach { anchor ->
+                    val href = anchor.attr("href")
+                    if (href.isNotBlank() && !href.startsWith("#") && anchor.select("img").isEmpty()) add(href)
+                }
+            } else {
+                all.drop(headingIndex + 1)
+                    .filter { it.tagName() == "img" && usable(it) }
+                    .forEach(::addImage)
+            }
+            return found.take(12)
+        }
+
+        val imgs = all.toList().filter { it.tagName() == "img" && usable(it) }
+        // Without a gallery heading the first image is only dropped when it is an uploader
+        // banner (a bare asset on the site's static host), never a real screenshot.
+        val first = imgs.firstOrNull()?.attr("src").orEmpty()
+        val banner = imgs.size > 1 &&
+            first.contains("static.torrentbd.net/") &&
+            !first.substringAfter("static.torrentbd.net/").contains('/')
+        imgs.drop(if (banner) 1 else 0).forEach(::addImage)
         return found.take(12)
+    }
+
+    private val MEDIAINFO_MARKER = Regex(
+        "(?i)\\b(complete name|format profile|codec id|file size|overall bit rate|encoded date|" +
+            "writing library|stream size|frame rate|bit rate|duration|encoding settings|" +
+            "matrix coefficients|color primaries|transfer characteristics|bits/\\(pixel)\\s*:",
+    )
+    private val MEDIAINFO_FIELD = Regex(
+        "(?i)^(general|video|audio|text|menu|complete name|format(?:/info| profile| settings[^:]*)?|" +
+            "codec id(?:/info)?|codec configuration box|file size|duration|overall bit rate(?: mode)?|" +
+            "frame rate(?: mode| mode original)?|bit rate(?: mode| max)?|maximum bit rate|" +
+            "minimum bit rate|nominal bit rate|width|height|display aspect ratio|pixel aspect ratio|" +
+            "color space|color range|color primaries|transfer characteristics|matrix coefficients|" +
+            "chroma subsampling|bit depth|bits/\\(pixel\\*frame\\)|scan type|scan order|interlacement|" +
+            "stream size|track size|writing library|encoded application|writing application|encoder|" +
+            "encoding settings|encoded date|tagged date|language|default|forced|disabled|" +
+            "channel\\(s\\)|channel layout|channel positions|channels|sampling rate|sample rate|compression mode|" +
+            "replaygain[^:]*|title|movie name|track name|handler name)\\s*:",
+    )
+    private val MEDIAINFO_HEADING = Regex("(?i)^(general|video|audio|text|menu|chapters)$")
+
+    /** Raw MediaInfo dumps are reference data, not prose; they must not fill the description. */
+    private fun looksLikeMediainfo(line: String): Boolean {
+        if (MEDIAINFO_HEADING.matches(line)) return true
+        if (MEDIAINFO_MARKER.findAll(line).count() >= 2) return true
+        return MEDIAINFO_FIELD.containsMatchIn(line)
     }
 
     /** Groups the page's info rows into readable cards such as IMDb, torrent and media. */
@@ -889,9 +1163,13 @@ object TbdParser {
                 "imdb", "rating", "vote", "metascore", "tmdb",
             ),
             "Torrent details" to listOf(
-                "type", "size", "upload", "added", "seed", "leech", "complet", "ratio",
-                "last activity", "last checked", "info hash", "file count", "scene",
-                "freeleech", "internal", "nuked", "pieces", "announce",
+                "type", "size", "category", "upload", "added", "approved", "seed", "leech",
+                "complet", "ratio", "last active", "last activity", "last checked", "info hash",
+                "file count", "scene", "freeleech", "internal", "nuked", "pieces", "announce",
+                "stats", "views", "connectable",
+            ),
+            "Languages & subtitles" to listOf(
+                "audio", "language", "subtitle",
             ),
             "Media info" to listOf(
                 "genre", "year", "release", "runtime", "country", "language", "director",
@@ -1186,16 +1464,21 @@ object TbdParser {
                 ?: clean(container.selectFirst(".posted-on")?.text())
             val bodyNode = container.selectFirst(".post-body .post-body")
                 ?: container.selectFirst(".post-body")
-            val quoteNode = bodyNode?.selectFirst("blockquote, .quote, .quoted, .quote-message")
-            val quote = quoteNode?.text()?.trim().orEmpty()
-            quoteNode?.remove()
-            val body = bodyNode?.wholeText()
-                ?.replace('\u00A0', ' ')
-                ?.lines()
-                ?.joinToString("\n") { it.trim() }
-                ?.replace(Regex("\n{3,}"), "\n\n")
-                ?.trim()
-                .orEmpty()
+            // Real quotes on the site are div.quote-block > .title ("X wrote:") + a > .body;
+            // plain blockquote is kept as a fallback for other themes.
+            val quoteNode = bodyNode?.selectFirst("blockquote, .quote-block, .quote, .quoted, .quote-message")
+            var quote = ""
+            var quoteAuthor = ""
+            if (quoteNode != null) {
+                val titleNode = quoteNode.selectFirst(".title")
+                quoteAuthor = cleanText(titleNode?.selectFirst("b")?.text().orEmpty())
+                    .ifEmpty { cleanText(titleNode?.text().orEmpty()) }
+                    .let { it.replace(Regex("\\s*wrote\\s*:?\\s*$", RegexOption.IGNORE_CASE), "").trim() }
+                val quotedBody = quoteNode.selectFirst(".body") ?: quoteNode
+                quote = htmlBlockText(quotedBody)
+                quoteNode.remove()
+            }
+            val body = bodyNode?.let(::htmlBlockText).orEmpty()
             val likes = clean(container.selectFirst(".likebtn span")?.text())
             if (author.isEmpty() && body.isEmpty()) return@mapIndexedNotNull null
             ForumPost(
@@ -1206,6 +1489,7 @@ object TbdParser {
                 body = body,
                 likes = likes,
                 quote = quote,
+                quoteAuthor = quoteAuthor,
             )
         }
 
