@@ -17,6 +17,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -63,10 +64,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -207,17 +210,6 @@ private fun routeKey(route: Route): String = when (route) {
     Route.Watchlists -> "watchlists"
     Route.Featured -> "featured"
     is Route.Over -> "overlay:${route.overlay}"
-}
-
-private fun routeRank(route: Route): Int = when (route) {
-    is Route.Tab -> route.index
-    Route.Profile -> TABS.size
-    is Route.Over -> TABS.size + when (route.overlay) {
-        is Overlay.ReferenceArticle, is Overlay.RequestDetail -> 2
-        else -> 1
-    }
-    is Route.Member -> TABS.size + 4
-    else -> TABS.size + 3
 }
 
 /**
@@ -362,136 +354,309 @@ private fun AppRoot(vm: MainViewModel) {
 
         !state.signedIn || state.showAuth -> LoginScreen(state = state, vm = vm)
 
-        else -> {
-            val overlay = state.overlay
-            val route: Route = when {
-                // A member profile is a detail route pushed over the torrent/search it came from.
-                state.viewingUserId.isNotBlank() -> Route.Member(state.viewingUserId)
-                state.torrentDetailId.isNotBlank() ->
-                    Route.Torrent(state.torrentDetail, state.torrentDetailId)
-                state.forumTopicId.isNotBlank() ->
-                    Route.Topic(state.forumTopic, state.forumTopicId)
-                state.forumId.isNotBlank() ->
-                    Route.Board(state.forumBoard, state.forumId)
-                state.mediaDetailId.isNotBlank() && !state.filmographyActive ->
-                    Route.Media(state.mediaDetail, state.mediaDetailId, state.mediaDetailKind)
-                state.filmographyOpen -> Route.Filmography
-                state.watchlistsOpen -> Route.Watchlists
-                state.featuredOpen -> Route.Featured
-                overlay != null -> Route.Over(overlay)
-                state.showProfile -> Route.Profile
-                else -> Route.Tab(state.tab)
-            }
+        else -> SignedInApp(
+            state = state,
+            vm = vm,
+            reduced = reduced,
+            saveableStates = saveableStates,
+        )
+    }
 
-            val goBack: (() -> Unit)? = when (route) {
-                Route.Profile, is Route.Member -> vm::closeProfile
-                is Route.Torrent -> vm::closeTorrent
-                is Route.Topic -> vm::closeForumTopic
-                is Route.Board -> vm::closeForumBoard
-                is Route.Media -> vm::closeMediaDetail
-                Route.Filmography -> vm::closeFilmography
-                Route.Watchlists -> vm::closeWatchlists
-                Route.Featured -> vm::closeFeatured
-                is Route.Over -> vm::closeOverlay
-                is Route.Tab -> null
-            }
+    state.updateInfo?.let { release ->
+        UpdateNotice(release = release, onDismiss = vm::dismissUpdate)
+    }
+}
 
-            val backProgress = remember { Animatable(0f) }
-            var instantBack by remember { mutableStateOf(false) }
-            val stopSpring = spring<Float>(
-                dampingRatio = 0.82f,
-                stiffness = Spring.StiffnessMediumLow,
-            )
-            // Recompose only when the gesture crosses the threshold, not on every frame.
-            val showPeek by remember { derivedStateOf { backProgress.value > 0.01f } }
-            val peekRoute = if (showPeek) peekRouteFor(route, state) else null
+private fun currentRoute(state: UiState): Route {
+    val overlay = state.overlay
+    return when {
+        // A member profile is a detail route pushed over the torrent/search it came from.
+        state.viewingUserId.isNotBlank() -> Route.Member(state.viewingUserId)
+        state.torrentDetailId.isNotBlank() ->
+            Route.Torrent(state.torrentDetail, state.torrentDetailId)
+        state.forumTopicId.isNotBlank() ->
+            Route.Topic(state.forumTopic, state.forumTopicId)
+        state.forumId.isNotBlank() ->
+            Route.Board(state.forumBoard, state.forumId)
+        state.mediaDetailId.isNotBlank() && !state.filmographyActive ->
+            Route.Media(state.mediaDetail, state.mediaDetailId, state.mediaDetailKind)
+        state.filmographyOpen -> Route.Filmography
+        state.watchlistsOpen -> Route.Watchlists
+        state.featuredOpen -> Route.Featured
+        overlay != null -> Route.Over(overlay)
+        state.showProfile -> Route.Profile
+        else -> Route.Tab(state.tab)
+    }
+}
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                PredictiveBackHandler(enabled = goBack != null) { progress ->
-                    try {
-                        progress.collect { event ->
-                            backProgress.snapTo(event.progress.coerceIn(0f, 1f))
-                        }
-                        // Committed: finish sliding the card off to the right while the real
-                        // previous screen underneath grows back to full size, then swap routes
-                        // without replaying a second transition.
-                        if (!reduced && backProgress.value < 1f) {
-                            val remaining = 1f - backProgress.value
-                            backProgress.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(
-                                    durationMillis = (remaining * 220f).toInt().coerceAtLeast(70),
-                                    easing = FastOutSlowInEasing,
-                                ),
-                            )
-                        }
-                        instantBack = true
-                        goBack?.invoke()
-                        backProgress.snapTo(0f)
-                    } catch (cancelled: CancellationException) {
-                        // Released early (or interrupted by a new gesture): the screen must still
-                        // spring back, so finish the animation outside the cancelled context.
-                        withContext(NonCancellable) {
-                            backProgress.animateTo(0f, stopSpring)
-                        }
-                        throw cancelled
-                    }
+private fun goBackFor(route: Route, vm: MainViewModel): (() -> Unit)? = when (route) {
+    Route.Profile, is Route.Member -> vm::closeProfile
+    is Route.Torrent -> vm::closeTorrent
+    is Route.Topic -> vm::closeForumTopic
+    is Route.Board -> vm::closeForumBoard
+    is Route.Media -> vm::closeMediaDetail
+    Route.Filmography -> vm::closeFilmography
+    Route.Watchlists -> vm::closeWatchlists
+    Route.Featured -> vm::closeFeatured
+    is Route.Over -> vm::closeOverlay
+    is Route.Tab -> null
+}
+
+/**
+ * Every open detail page above the tab, oldest first. Each one stays composed while a
+ * deeper page is on top, so going back reveals the real previous page (with its real
+ * scroll position and loaded content) instead of a fresh copy that starts at the top.
+ */
+private fun detailChain(route: Route, state: UiState): List<Route> {
+    if (route is Route.Tab) return emptyList()
+    val chain = mutableListOf<Route>()
+    var current: Route = route
+    while (current !is Route.Tab && chain.size < 8) {
+        chain += current
+        current = peekRouteFor(current, state) ?: break
+    }
+    chain.reverse()
+    return chain
+}
+
+@Composable
+private fun SignedInApp(
+    state: UiState,
+    vm: MainViewModel,
+    reduced: Boolean,
+    saveableStates: SaveableStateHolder,
+) {
+    val route = currentRoute(state)
+    val chain = detailChain(route, state)
+    val goBack = goBackFor(route, vm)
+
+    val backProgress = remember { Animatable(0f) }
+    var gestureKey by remember { mutableStateOf<String?>(null) }
+    val stopSpring = spring<Float>(
+        dampingRatio = 0.82f,
+        stiffness = Spring.StiffnessMediumLow,
+    )
+    val routeKeyNow by rememberUpdatedState(routeKey(route))
+    val goBackNow by rememberUpdatedState(goBack)
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        PredictiveBackHandler(enabled = goBack != null) { progress ->
+            gestureKey = routeKeyNow
+            try {
+                progress.collect { event ->
+                    backProgress.snapTo(event.progress.coerceIn(0f, 1f))
                 }
-            } else {
-                BackHandler(enabled = goBack != null) { goBack?.invoke() }
-            }
-            LaunchedEffect(routeKey(route)) {
+                // Committed: finish sliding the current card off to the right, then pop it.
+                // The page underneath was never disposed, so it is already exactly as the
+                // user left it; no transition or reload is replayed on the way back.
+                if (!reduced && backProgress.value < 1f) {
+                    val remaining = 1f - backProgress.value
+                    backProgress.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(
+                            durationMillis = (remaining * 220f).toInt().coerceAtLeast(70),
+                            easing = FastOutSlowInEasing,
+                        ),
+                    )
+                }
+                goBackNow?.invoke()
                 backProgress.snapTo(0f)
-                // The predictive commit already drew the entire back transition; do not let
-                // AnimatedContent animate the same route change a second time.
-                if (instantBack) instantBack = false
+            } catch (cancelled: CancellationException) {
+                // Released early (or interrupted by a new gesture): the screen must still
+                // spring back, so finish the animation outside the cancelled context.
+                withContext(NonCancellable) {
+                    backProgress.animateTo(0f, stopSpring)
+                }
+                throw cancelled
+            } finally {
+                gestureKey = null
             }
+        }
+    } else {
+        BackHandler(enabled = goBack != null) { goBack?.invoke() }
+    }
+    LaunchedEffect(routeKey(route)) {
+        backProgress.snapTo(0f)
+        gestureKey = null
+    }
 
-            Box(Modifier.fillMaxSize()) {
-                // The real destination underneath peeks out while the current screen slides
-                // right like a card and the previous page grows back underneath it.
-                if (peekRoute != null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                val progress = backProgress.value.coerceIn(0f, 1f)
-                                val scale = 0.94f + progress * 0.06f
-                                scaleX = scale
-                                scaleY = scale
+    Box(Modifier.fillMaxSize()) {
+        // The tab layer is always composed, so returning from a detail page reveals the
+        // list at its stored position instead of recomposing a fresh copy at the top.
+        TabLayer(state = state, vm = vm, reduced = reduced, saveableStates = saveableStates)
+
+        // Detail pages stack on top of the tab (and of each other), each in its own
+        // SaveableStateProvider. The previous page is live underneath while the top card
+        // is dragged away in a predictive-back gesture.
+        chain.forEachIndexed { index, layerRoute ->
+            val isTop = index == chain.lastIndex
+            key(routeKey(layerRoute)) {
+                DetailLayer(
+                    route = layerRoute,
+                    state = state,
+                    vm = vm,
+                    reduced = reduced,
+                    saveableStates = saveableStates,
+                    // Read the progress in the draw layer so a back gesture never
+                    // recomposes the screens on every frame.
+                    cardProgress = {
+                        if (isTop && gestureKey == routeKey(layerRoute)) {
+                            backProgress.value.coerceIn(0f, 1f)
+                        } else {
+                            0f
+                        }
+                    },
+                )
+            }
+        }
+
+        // Floating over the layer body instead of taking layout space, so showing or
+        // dismissing a notice never pushes the screen contents around.
+        NoticeBanner(
+            error = state.error,
+            info = state.info,
+            onDismiss = vm::dismissMessage,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(top = 60.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TabLayer(
+    state: UiState,
+    vm: MainViewModel,
+    reduced: Boolean,
+    saveableStates: SaveableStateHolder,
+) {
+    Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = {
+            TbdTopBar(
+                showBack = false,
+                reduced = reduced,
+                onBack = {},
+                profile = {
+                    ProfileBubble(
+                        state = state,
+                        selected = state.showProfile && state.viewingUserId.isBlank(),
+                        onClick = vm::openProfile,
+                    )
+                },
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                TABS.forEachIndexed { index, tab ->
+                    NavigationBarItem(
+                        selected = state.tab == index,
+                        onClick = { vm.selectTab(index) },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
+                        alwaysShowLabel = true,
+                    )
+                }
+            }
+        },
+    ) { padding ->
+        Box(Modifier.padding(padding).fillMaxSize()) {
+            AnimatedContent(
+                targetState = state.tab,
+                contentKey = { it },
+                modifier = Modifier.fillMaxSize(),
+                transitionSpec = {
+                    if (reduced) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        val forward = targetState > initialState
+                        val enter = slideInHorizontally(
+                            animationSpec = spring(
+                                dampingRatio = 0.86f,
+                                stiffness = Spring.StiffnessMediumLow,
+                            ),
+                            initialOffsetX = { width ->
+                                if (forward) width / 8 else -width / 8
                             },
-                    ) {
-                        PeekScreen(route = peekRoute, state = state, vm = vm, reduced = reduced)
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    alpha = 0.04f + backProgress.value.coerceIn(0f, 1f) * 0.08f
-                                }
-                                .background(MaterialTheme.colorScheme.scrim),
-                        )
+                        ) + fadeIn(tween(200))
+                        val exit = slideOutHorizontally(
+                            animationSpec = tween(
+                                durationMillis = 200,
+                                easing = FastOutSlowInEasing,
+                            ),
+                            targetOffsetX = { width ->
+                                if (forward) -width / 18 else width / 18
+                            },
+                        ) + fadeOut(tween(150))
+                        enter togetherWith exit
+                    }
+                },
+                label = "tabTransition",
+            ) { tabIndex ->
+                saveableStates.SaveableStateProvider("tab:$tabIndex") {
+                    ScrollToTopHost(modifier = Modifier.fillMaxSize()) {
+                        RouteBody(route = Route.Tab(tabIndex), state = state, vm = vm)
                     }
                 }
-                Scaffold(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            val progress = backProgress.value.coerceIn(0f, 1f)
-                            val scale = 1f - progress * 0.08f
-                            scaleX = scale
-                            scaleY = scale
-                            // Slide the whole card clear to the right as the finger moves, so
-                            // the previous page is genuinely revealed (not just an edge preview).
-                            translationX = progress * size.width
-                            shape = RoundedCornerShape((progress * 28f).dp)
-                            clip = true
-                            shadowElevation = progress * 18.dp.toPx()
-                        },
-                    topBar = {
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DetailLayer(
+    route: Route,
+    state: UiState,
+    vm: MainViewModel,
+    reduced: Boolean,
+    saveableStates: SaveableStateHolder,
+    cardProgress: () -> Float,
+) {
+    // One entrance per layer: only a page that was just pushed plays the Expressive
+    // slide-in. A page that was already on the stack (now underneath) never replays it.
+    val visible = remember { MutableTransitionState(false) }
+    visible.targetState = true
+    val enter = if (reduced) {
+        EnterTransition.None
+    } else {
+        slideInHorizontally(
+            animationSpec = spring(
+                dampingRatio = 0.86f,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            initialOffsetX = { width -> width / 8 },
+        ) + fadeIn(tween(200))
+    }
+    AnimatedVisibility(
+        visibleState = visible,
+        enter = enter,
+        exit = ExitTransition.None,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        saveableStates.SaveableStateProvider(routeKey(route)) {
+            Scaffold(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val progress = cardProgress().coerceIn(0f, 1f)
+                        val scale = 1f - progress * 0.08f
+                        scaleX = scale
+                        scaleY = scale
+                        // Slide the whole card clear to the right as the finger moves, so
+                        // the live previous page underneath is genuinely revealed.
+                        translationX = progress * size.width
+                        shape = RoundedCornerShape((progress * 28f).dp)
+                        clip = true
+                        shadowElevation = progress * 18.dp.toPx()
+                    },
+                topBar = {
                     TbdTopBar(
-                        showBack = goBack != null,
+                        showBack = true,
                         reduced = reduced,
-                        onBack = { goBack?.invoke() },
+                        onBack = { goBackFor(route, vm)?.invoke() },
                         profile = {
                             ProfileBubble(
                                 state = state,
@@ -501,99 +666,31 @@ private fun AppRoot(vm: MainViewModel) {
                         },
                     )
                 },
-                bottomBar = {
-                    // Switched with the route instead of animating its height: an animated
-                    // bar changes the body's bottom padding and makes every screen jump
-                    // while it opens.
-                    if (route is Route.Tab) {
-                        NavigationBar {
-                            TABS.forEachIndexed { index, tab ->
-                                NavigationBarItem(
-                                    selected = state.tab == index,
-                                    onClick = { vm.selectTab(index) },
-                                    icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                    label = { Text(tab.label) },
-                                    alwaysShowLabel = true,
-                                )
-                            }
-                        }
-                    }
-                },
             ) { padding ->
                 Box(Modifier.padding(padding).fillMaxSize()) {
-                    AnimatedContent(
-                        targetState = route,
-                        contentKey = { routeKey(it) },
-                        modifier = Modifier.fillMaxSize(),
-                        transitionSpec = {
-                            val forward = routeRank(targetState) >= routeRank(initialState)
-                            // Returning to the previous page keeps it completely still: no
-                            // slide-in or fade on the page being revealed and no transition
-                            // replay, matching the committed predictive-back card swap.
-                            // Switching between tabs keeps its directional motion.
-                            val back = initialState !is Route.Tab &&
-                                routeRank(targetState) <= routeRank(initialState)
-                            if (reduced || instantBack || back) {
-                                EnterTransition.None togetherWith ExitTransition.None
-                            } else {
-                                // Enter springs forward in Expressive style; the outgoing
-                                // screen glides gently in the same direction as the gesture.
-                                val enter = slideInHorizontally(
-                                    animationSpec = spring(
-                                        dampingRatio = 0.86f,
-                                        stiffness = Spring.StiffnessMediumLow,
-                                    ),
-                                    initialOffsetX = { width ->
-                                        if (forward) width / 8 else -width / 10
-                                    },
-                                ) + fadeIn(tween(200))
-                                val exit = slideOutHorizontally(
-                                    animationSpec = tween(
-                                        durationMillis = 200,
-                                        easing = FastOutSlowInEasing,
-                                    ),
-                                    targetOffsetX = { width ->
-                                        if (forward) -width / 18 else width / 14
-                                    },
-                                ) + fadeOut(tween(150))
-                                enter togetherWith exit
-                            }
-                        },
-                        label = "screenTransition",
-                    ) { current ->
-                        saveableStates.SaveableStateProvider(routeKey(current)) {
-                            ScrollToTopHost(modifier = Modifier.fillMaxSize()) {
-                                val refresh = refreshSpecFor(current, state, vm)
-                                if (refresh != null) {
-                                    PullToRefresh(
-                                        refreshing = refresh.refreshing,
-                                        onRefresh = refresh.onRefresh,
-                                        modifier = Modifier.fillMaxSize(),
-                                    ) {
-                                        RouteContent(route = current, state = state, vm = vm)
-                                    }
-                                } else {
-                                    RouteContent(route = current, state = state, vm = vm)
-                                }
-                            }
-                        }
+                    ScrollToTopHost(modifier = Modifier.fillMaxSize()) {
+                        RouteBody(route = route, state = state, vm = vm)
                     }
-                    // Floating over the body instead of taking layout space, so showing
-                    // or dismissing a notice never pushes the screen contents around.
-                    NoticeBanner(
-                        error = state.error,
-                        info = state.info,
-                        onDismiss = vm::dismissMessage,
-                        modifier = Modifier.align(Alignment.TopCenter),
-                    )
-                }
                 }
             }
         }
     }
+}
 
-    state.updateInfo?.let { release ->
-        UpdateNotice(release = release, onDismiss = vm::dismissUpdate)
+/** A route body wrapped in pull-to-refresh when the route supports reloading. */
+@Composable
+private fun RouteBody(route: Route, state: UiState, vm: MainViewModel) {
+    val refresh = refreshSpecFor(route, state, vm)
+    if (refresh != null) {
+        PullToRefresh(
+            refreshing = refresh.refreshing,
+            onRefresh = refresh.onRefresh,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            RouteContent(route = route, state = state, vm = vm)
+        }
+    } else {
+        RouteContent(route = route, state = state, vm = vm)
     }
 }
 
@@ -639,52 +736,6 @@ private fun OverlayContent(overlay: Overlay, state: UiState, vm: MainViewModel) 
         is Overlay.ReferenceArticle -> ReferenceArticleScreen(state, vm)
         Overlay.UserClasses -> UserClassesScreen(state, vm)
         Overlay.Teams -> TeamsScreen(state, vm)
-    }
-}
-
-/**
- * A non-interactive copy of the destination behind a predictive back gesture: the same
- * chrome (logo bar, profile bubble, tab bar) and body, drawn underneath the live screen.
- * It sits below the live Scaffold which still receives all touch input.
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PeekScreen(route: Route, state: UiState, vm: MainViewModel, reduced: Boolean) {
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            TbdTopBar(
-                showBack = route !is Route.Tab,
-                reduced = reduced,
-                onBack = {},
-                profile = {
-                    ProfileBubble(
-                        state = state,
-                        selected = route == Route.Profile,
-                        onClick = {},
-                    )
-                },
-            )
-        },
-        bottomBar = {
-            if (route is Route.Tab) {
-                NavigationBar {
-                    TABS.forEachIndexed { index, tab ->
-                        NavigationBarItem(
-                            selected = state.tab == index,
-                            onClick = {},
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                            alwaysShowLabel = true,
-                        )
-                    }
-                }
-            }
-        },
-    ) { padding ->
-        Box(Modifier.padding(padding).fillMaxSize()) {
-            RouteContent(route = route, state = state, vm = vm)
-        }
     }
 }
 
