@@ -1,16 +1,16 @@
 package com.torrentbd.app.ui
 
-import android.view.HapticFeedbackConstants
-
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
@@ -123,7 +123,7 @@ fun ScrollToTopHost(
             ) {
                 SmallFloatingActionButton(
                     onClick = {
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        view.confirmHaptic()
                         scrolled = 0f
                         controller.scrollToTop()
                     },
@@ -149,7 +149,7 @@ fun rememberScrollToTopListState(): LazyListState {
     ScrollToTopSync(
         controller = controller,
         atTop = { state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0 },
-        scrollToTop = { state.animateScrollToItem(0) },
+        scrollToTop = { state.glideToTop() },
     )
     return state
 }
@@ -162,9 +162,39 @@ fun rememberScrollToTopScrollState(): ScrollState {
     ScrollToTopSync(
         controller = controller,
         atTop = { state.value == 0 },
-        scrollToTop = { state.animateScrollTo(0) },
+        scrollToTop = { state.glideToTop() },
     )
     return state
+}
+
+/**
+ * One continuous eased glide back to the top. The default LazyList spring starts abruptly
+ * and slams into place on a long list; this scales the duration with the distance and
+ * decelerates into the top. The remaining distance is estimated from the visible rows and
+ * any leftover tail is finished with the list's own item animation.
+ */
+private suspend fun LazyListState.glideToTop() {
+    if (firstVisibleItemIndex == 0 && firstVisibleItemScrollOffset == 0) return
+    val visible = layoutInfo.visibleItemsInfo
+    val average = if (visible.isEmpty()) {
+        0f
+    } else {
+        visible.sumOf { it.size }.toFloat() / visible.size
+    }
+    val distance = firstVisibleItemIndex * average + firstVisibleItemScrollOffset
+    if (distance > 0f) {
+        val duration = (distance / 7.5f).toInt().coerceIn(280, 680)
+        animateScrollBy(-distance, tween(durationMillis = duration, easing = FastOutSlowInEasing))
+    }
+    if (firstVisibleItemIndex > 0 || firstVisibleItemScrollOffset > 0) {
+        animateScrollToItem(0)
+    }
+}
+
+private suspend fun ScrollState.glideToTop() {
+    if (value <= 0) return
+    val duration = (value / 7.5f).toInt().coerceIn(280, 680)
+    animateScrollTo(0, tween(durationMillis = duration, easing = FastOutSlowInEasing))
 }
 
 @Composable

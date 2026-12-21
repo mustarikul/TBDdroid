@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Card
@@ -31,7 +33,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -76,6 +82,17 @@ fun ExclusivesScreen(state: UiState, vm: MainViewModel) {
         else -> {
             val items = state.exclusives
             val pagerState = rememberPagerState(initialPage = 0, pageCount = { items.size })
+            // The deck is newest-first. When a refresh brings in a new leading card, snap
+            // back to the front so the additions are the first thing shown instead of
+            // staying parked on an older card.
+            val leadId = items.firstOrNull()?.id
+            var seenLead by rememberSaveable { mutableStateOf<String?>(null) }
+            LaunchedEffect(leadId) {
+                if (seenLead != null && leadId != seenLead) {
+                    pagerState.animateScrollToPage(0)
+                }
+                seenLead = leadId
+            }
 
             Column(Modifier.fillMaxSize()) {
                 Row(
@@ -113,6 +130,19 @@ fun ExclusivesScreen(state: UiState, vm: MainViewModel) {
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 24.dp),
                     pageSpacing = 12.dp,
+                    // Settle quickly so a tap right after a swipe lands on the card instead
+                    // of being swallowed by a slow snap animation still in progress.
+                    flingBehavior = PagerDefaults.flingBehavior(
+                        state = pagerState,
+                        lowVelocityAnimationSpec = tween(
+                            durationMillis = 120,
+                            easing = FastOutSlowInEasing,
+                        ),
+                        snapAnimationSpec = tween(
+                            durationMillis = 120,
+                            easing = FastOutSlowInEasing,
+                        ),
+                    ),
                 ) { page ->
                     val pageOffset = (
                         (pagerState.currentPage - page) +
