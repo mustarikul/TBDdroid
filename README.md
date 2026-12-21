@@ -7,7 +7,17 @@ the forums, a personal shelf and notifications, community requests, Seedbonus an
 overviews, a reference hub (Rules, FAQ, user classes, teams), a daily update check, and
 downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.11.4 “Personal” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.11.5 “Personal” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+
+0.11.5 fixes: pull-to-refresh now advances in mechanical detents - the arrow snaps a
+notch at a time with a crisp tick on every step, a firmer bump when the threshold arms and
+a confirm bump when the refresh starts; the pull loader only appears for a refresh the pull
+itself triggered, so opening a page that is already loading no longer shows a second spinner;
+the scroll-to-top arrow has a stronger haptic and glides back up with one continuous eased
+motion; going back reveals the real previous page that stayed composed underneath, so it
+never flashes the top of the page before settling on the old position; the Exclusives deck
+settles quickly so the next tap opens the card straight after a swipe, refreshes whenever
+the tab is opened and keeps the newest additions first.
 
 0.11.4 fixes: pull-to-refresh now only arms from a deliberate pull that begins at the
 very top of the content — a drag that first scrolls the list, even one that reaches the
