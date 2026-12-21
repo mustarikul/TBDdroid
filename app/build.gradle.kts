@@ -11,8 +11,8 @@ android {
         applicationId = "com.torrentbd.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "0.11.2"
+        versionCode = 14
+        versionName = "0.11.3"
     }
 
     signingConfigs {
@@ -20,6 +20,7 @@ android {
             val keyPath = System.getenv("TBBDROID_SIGNING_KEYSTORE")
             if (!keyPath.isNullOrBlank()) {
                 storeFile = file(keyPath)
+                storeType = "PKCS12"
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
                 keyPassword = "android"
