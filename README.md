@@ -7,7 +7,15 @@ the forums, a personal shelf and notifications, community requests, Seedbonus an
 overviews, a reference hub (Rules, FAQ, user classes, teams), a daily update check, and
 downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.11.2 “Personal” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.11.3 “Personal” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+
+0.11.3 fixes: going back now returns to the previous screen exactly as it was left — list
+positions, carousel pages and scroll offsets are preserved and nothing is refetched, so a
+page never reloads on the way back; pull-to-refresh is available on feeds, lists, Personal
+shelves and overviews, keeping the current content in place while it refreshes; loading
+states now use a Material 3 Expressive contained loading indicator (a soft morphing shape
+inside a rounded container) instead of the rotating ring; the screenshot loading indicator
+in torrent details is compact.
 
 0.11.2 fixes: predictive back now slides the whole current page off to the right like a
 card, revealing much more of the real previous page, and the committed gesture swaps to
@@ -25,7 +33,8 @@ the TorrentBD top bar stays fixed.
   adaptive launcher icon (monochrome layer on Android 13+)
 - Material 3 Expressive-style motion: horizontal shared-axis screen transitions, spring page
   fling in the Exclusives carousel, animated indicators and counters, bouncy press feedback,
-  a colourful rounded-arc loader, and Material 3 Expressive predictive back on Android 13+:
+  a contained Material 3 Expressive loading-indicator shape, and Material 3 Expressive
+  predictive back on Android 13+:
   while the back gesture is held, the real previous screen (with its header and tab bar) is
   revealed underneath while the whole current screen slides to the right like a card and
   rounds its corners; an early release springs it back, and a completed gesture finishes the
