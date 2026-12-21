@@ -120,6 +120,7 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
     var visibleComments by remember(detail.id) { mutableStateOf(4) }
 
     LazyColumn(
+        state = rememberScrollToTopListState(),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),

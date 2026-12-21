@@ -92,6 +92,7 @@ fun ReferenceScreen(state: UiState, vm: MainViewModel) {
                         section.body.lowercase().contains(query)
                 }
                 LazyColumn(
+                    state = rememberScrollToTopListState(),
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -223,6 +224,7 @@ fun ReferenceArticleScreen(state: UiState, vm: MainViewModel) {
             OutlinedButton(onClick = vm::retryReferenceArticle) { Text("Retry") }
         }
         else -> LazyColumn(
+            state = rememberScrollToTopListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -276,6 +278,7 @@ fun UserClassesScreen(state: UiState, vm: MainViewModel) {
         else -> {
             val ownRank = state.profile?.rank.orEmpty().trim()
             LazyColumn(
+                state = rememberScrollToTopListState(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -406,6 +409,7 @@ fun TeamsScreen(state: UiState, vm: MainViewModel) {
             )
         }
         else -> LazyColumn(
+            state = rememberScrollToTopListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

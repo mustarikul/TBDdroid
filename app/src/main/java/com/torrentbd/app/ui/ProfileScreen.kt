@@ -101,6 +101,7 @@ fun ProfileScreen(state: UiState, vm: MainViewModel) {
 @Composable
 private fun MemberProfileContent(profile: UserProfile) {
     LazyColumn(
+        state = rememberScrollToTopListState(),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -177,6 +178,7 @@ private fun MemberProfileContent(profile: UserProfile) {
 @Composable
 private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewModel) {
     LazyColumn(
+        state = rememberScrollToTopListState(),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
