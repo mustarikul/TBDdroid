@@ -27,11 +27,13 @@ jobs:
           if [ -n "$TBBDROID_SIGNING_KEYSTORE_BASE64" ]; then
             key="$RUNNER_TEMP/tbddroid-update-key.keystore"
             printf '%s' "$TBBDROID_SIGNING_KEYSTORE_BASE64" | base64 --decode > "$key"
-            echo "TBBDROID_SIGNING_KEYSTORE=$key" >> "$GITHUB_ENV"
-            echo "Signing with the repository update key."
+            echo "Signing with the repository update key secret."
           else
-            echo "::warning::TBBDROID_SIGNING_KEYSTORE_BASE64 is not configured; building with the per-run debug key. Uninstall the previous app before installing this build."
+            key="$RUNNER_TEMP/tbddroid-update-key.p12"
+            base64 --decode .github/signing/update-key.b64 > "$key"
+            echo "Signing with the bundled repository update key."
           fi
+          echo "TBBDROID_SIGNING_KEYSTORE=$key" >> "$GITHUB_ENV"
       - run: gradle assembleDebug --no-daemon --stacktrace
       - name: Prepare versioned APK
         id: apk
