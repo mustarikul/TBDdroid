@@ -62,7 +62,7 @@ import com.torrentbd.app.UiState
  */
 @Composable
 fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
-    val listState = rememberLazyListState()
+    val listState = rememberScrollToTopListState()
     val headerVisible = rememberScrollAwareHeader(
         listState = listState,
         enabled = state.hubTab == 0 && state.homeTorrents.isNotEmpty(),

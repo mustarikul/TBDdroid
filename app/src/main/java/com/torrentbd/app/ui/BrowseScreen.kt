@@ -64,7 +64,7 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
     val scope = state.searchScope
     val uri = LocalUriHandler.current
     var showFilters by remember { mutableStateOf(false) }
-    val listState = rememberLazyListState()
+    val listState = rememberScrollToTopListState()
     val activeChips = activeFilterChips(state.searchFilters, scope)
     val filterCount = activeFilterCount(state.searchFilters, scope)
 

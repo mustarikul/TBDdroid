@@ -66,6 +66,7 @@ fun ForumsScreen(state: UiState, vm: MainViewModel) {
 
         else -> {
             LazyColumn(
+                state = rememberScrollToTopListState(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -154,6 +155,7 @@ fun ForumBoardScreen(
 
         else -> {
             LazyColumn(
+                state = rememberScrollToTopListState(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -239,6 +241,7 @@ fun ForumTopicScreen(
 
         else -> {
             LazyColumn(
+                state = rememberScrollToTopListState(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
