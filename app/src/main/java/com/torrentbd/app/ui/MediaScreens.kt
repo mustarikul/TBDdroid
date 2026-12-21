@@ -211,6 +211,7 @@ fun DiscoverSection(state: UiState, vm: MainViewModel) {
             }
 
             else -> LazyColumn(
+                state = rememberScrollToTopListState(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -434,6 +435,7 @@ private fun MediaDetailContent(detail: MediaDetail, state: UiState, vm: MainView
     fun nextSlot(): Int = slot++
 
     LazyColumn(
+        state = rememberScrollToTopListState(),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -819,6 +821,7 @@ fun FilmographyScreen(state: UiState, vm: MainViewModel) {
                 OutlinedButton(onClick = { vm.loadFilmography(reset = true) }) { Text("Retry") }
             }
             else -> LazyColumn(
+                state = rememberScrollToTopListState(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -912,6 +915,7 @@ fun WatchlistsScreen(state: UiState, vm: MainViewModel) {
                 )
             }
             else -> LazyColumn(
+                state = rememberScrollToTopListState(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1008,6 +1012,7 @@ fun FeaturedScreen(state: UiState, vm: MainViewModel) {
                 )
             }
             else -> LazyColumn(
+                state = rememberScrollToTopListState(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

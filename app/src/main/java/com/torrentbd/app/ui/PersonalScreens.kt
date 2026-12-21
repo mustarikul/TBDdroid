@@ -107,6 +107,7 @@ fun BookmarksScreen(state: UiState, vm: MainViewModel) {
             onAction = { vm.loadBookmarks(force = true) },
         )
         else -> LazyColumn(
+            state = rememberScrollToTopListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -236,6 +237,7 @@ fun DownloadHistoryScreen(state: UiState, vm: MainViewModel) {
             )
 
             else -> LazyColumn(
+                state = rememberScrollToTopListState(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -369,6 +371,7 @@ fun ActivityOverviewScreen(state: UiState, vm: MainViewModel) {
             onAction = { vm.loadActivityFull() },
         )
         else -> LazyColumn(
+            state = rememberScrollToTopListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -619,6 +622,7 @@ fun NotificationsScreen(state: UiState, vm: MainViewModel) {
                 onAction = { vm.loadNotifications() },
             )
             else -> LazyColumn(
+                state = rememberScrollToTopListState(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -785,6 +789,7 @@ fun RequestsScreen(state: UiState, vm: MainViewModel) {
                 onAction = { vm.loadRequests(reset = true) },
             )
             else -> LazyColumn(
+                state = rememberScrollToTopListState(),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -881,6 +886,7 @@ fun RequestDetailScreen(state: UiState, vm: MainViewModel) {
             onAction = vm::retryRequestDetail,
         )
         else -> LazyColumn(
+            state = rememberScrollToTopListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -955,6 +961,7 @@ fun ReseedScreen(state: UiState, vm: MainViewModel) {
             onAction = { vm.loadReseed(reset = true) },
         )
         else -> LazyColumn(
+            state = rememberScrollToTopListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1035,6 +1042,7 @@ fun SeedbonusScreen(state: UiState, vm: MainViewModel) {
             onAction = { vm.loadSeedbonus() },
         )
         else -> LazyColumn(
+            state = rememberScrollToTopListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1140,6 +1148,7 @@ fun BonusHistoryScreen(state: UiState, vm: MainViewModel) {
             onAction = { vm.loadBonusHistory(reset = true) },
         )
         else -> LazyColumn(
+            state = rememberScrollToTopListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1226,6 +1235,7 @@ fun BonusBreakdownScreen(state: UiState, vm: MainViewModel) {
             onAction = { vm.loadBonusBreakdown() },
         )
         else -> LazyColumn(
+            state = rememberScrollToTopListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1287,6 +1297,7 @@ fun HnrScreen(state: UiState, vm: MainViewModel) {
             onAction = { vm.loadHnr() },
         )
         else -> LazyColumn(
+            state = rememberScrollToTopListState(),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
