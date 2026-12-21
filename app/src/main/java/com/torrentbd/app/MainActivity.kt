@@ -65,6 +65,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +100,7 @@ import com.torrentbd.app.ui.LoginScreen
 import com.torrentbd.app.ui.MediaDetailScreen
 import com.torrentbd.app.ui.NotificationsScreen
 import com.torrentbd.app.ui.NoticeBanner
+import com.torrentbd.app.ui.PullToRefresh
 import com.torrentbd.app.ui.ProfileAvatar
 import com.torrentbd.app.ui.ProfileScreen
 import com.torrentbd.app.ui.ReferenceArticleScreen
@@ -273,11 +275,73 @@ private fun peekRouteFor(route: Route, state: UiState): Route? = when (route) {
     is Route.Tab -> null
 }
 
+/** What pulling down on a route should reload, and which loading flag owns the indicator. */
+private data class RefreshSpec(
+    val refreshing: Boolean,
+    val onRefresh: () -> Unit,
+)
+
+/**
+ * Pull-to-refresh only applies to list/overview routes. Detail pages and the settings tab
+ * return null so their own scrolling is never intercepted.
+ */
+private fun refreshSpecFor(route: Route, state: UiState, vm: MainViewModel): RefreshSpec? = when (route) {
+    is Route.Tab -> when (route.index) {
+        0 -> RefreshSpec(state.exclusivesLoading) { vm.loadExclusives(force = true) }
+        1 -> if (state.hubTab == 0) {
+            RefreshSpec(state.homeLoading) { vm.loadHomeTorrents(reset = true, keepContent = true) }
+        } else {
+            RefreshSpec(state.mediaLoading) { vm.loadMedia(reset = true, keepContent = true) }
+        }
+        2 -> RefreshSpec(state.busy) { vm.search(reset = true, keepContent = true) }
+        3 -> RefreshSpec(state.forumsLoading) { vm.loadForums(force = true) }
+        else -> null
+    }
+    Route.Profile -> RefreshSpec(state.profileLoading) { vm.loadProfile(force = true) }
+    is Route.Filmography -> RefreshSpec(state.filmographyLoading) {
+        vm.loadFilmography(reset = true, keepContent = true)
+    }
+    Route.Watchlists -> RefreshSpec(state.watchlistsLoading) {
+        vm.openWatchlists(state.watchlistKind, keepContent = true)
+    }
+    Route.Featured -> RefreshSpec(state.featuredLoading) {
+        vm.openFeatured(state.featuredPrevious, keepContent = true)
+    }
+    is Route.Over -> when (val overlay = route.overlay) {
+        Overlay.Bookmarks -> RefreshSpec(state.bookmarksLoading) { vm.loadBookmarks(force = true) }
+        Overlay.DownloadHistory -> RefreshSpec(state.downloadHistoryLoading) {
+            vm.loadDownloadHistory(reset = true, keepContent = true)
+        }
+        Overlay.Activity -> RefreshSpec(state.activityLoading) { vm.loadActivityFull() }
+        Overlay.Notifications -> RefreshSpec(state.notificationsLoading) { vm.loadNotifications() }
+        Overlay.Requests -> RefreshSpec(state.requestsLoading) {
+            vm.loadRequests(reset = true, keepContent = true)
+        }
+        Overlay.Reseed -> RefreshSpec(state.reseedLoading) {
+            vm.loadReseed(reset = true, keepContent = true)
+        }
+        Overlay.Seedbonus -> RefreshSpec(state.seedbonusLoading) { vm.loadSeedbonus() }
+        Overlay.BonusHistory -> RefreshSpec(state.bonusHistoryLoading) {
+            vm.loadBonusHistory(reset = true, keepContent = true)
+        }
+        Overlay.BonusBreakdown -> RefreshSpec(state.seedRatesLoading) { vm.loadBonusBreakdown() }
+        Overlay.Hnr -> RefreshSpec(state.hnrLoading) { vm.loadHnr() }
+        is Overlay.Reference -> RefreshSpec(state.referenceLoading) { vm.retryReference() }
+        Overlay.UserClasses -> RefreshSpec(state.userClassesLoading) { vm.loadUserClasses() }
+        Overlay.Teams -> RefreshSpec(state.teamsLoading) { vm.loadTeams() }
+        is Overlay.ReferenceArticle, is Overlay.RequestDetail -> null
+    }
+    else -> null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppRoot(vm: MainViewModel) {
     val state = vm.state
     val reduced = rememberReducedMotion()
+    // Keeps each screen's rememberSaveable state (list position, pager page, ...) alive
+    // while a detail route is on top, so pressing back lands exactly where the user left.
+    val saveableStates = rememberSaveableStateHolder()
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -488,7 +552,20 @@ private fun AppRoot(vm: MainViewModel) {
                         },
                         label = "screenTransition",
                     ) { current ->
-                        RouteContent(route = current, state = state, vm = vm)
+                        saveableStates.SaveableStateProvider(routeKey(current)) {
+                            val refresh = refreshSpecFor(current, state, vm)
+                            if (refresh != null) {
+                                PullToRefresh(
+                                    refreshing = refresh.refreshing,
+                                    onRefresh = refresh.onRefresh,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    RouteContent(route = current, state = state, vm = vm)
+                                }
+                            } else {
+                                RouteContent(route = current, state = state, vm = vm)
+                            }
+                        }
                     }
                     // Floating over the body instead of taking layout space, so showing
                     // or dismissing a notice never pushes the screen contents around.

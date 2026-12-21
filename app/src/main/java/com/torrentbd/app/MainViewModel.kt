@@ -503,7 +503,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadHomeTorrents(reset = true)
     }
 
-    fun loadHomeTorrents(reset: Boolean = true) {
+    fun loadHomeTorrents(reset: Boolean = true, keepContent: Boolean = false) {
         if (!reset && (state.homeLoading || !state.homeHasNext)) return
         if (reset) {
             homeJob?.cancel()
@@ -517,12 +517,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val freeleech = state.homeFreeleech
         val internal = state.homeInternal
         val active = state.homeActive
+        val clear = reset && !keepContent
         state = state.copy(
             homeLoading = true,
             error = null,
-            homeTorrents = if (reset) emptyList() else state.homeTorrents,
-            homePage = if (reset) 1 else state.homePage,
-            homeHasNext = if (reset) false else state.homeHasNext,
+            homeTorrents = if (clear) emptyList() else state.homeTorrents,
+            homePage = if (clear) 1 else state.homePage,
+            homeHasNext = if (clear) false else state.homeHasNext,
         )
 
         homeJob = viewModelScope.launch {
@@ -574,7 +575,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadMedia(reset = true)
     }
 
-    fun loadMedia(reset: Boolean = true) {
+    fun loadMedia(reset: Boolean = true, keepContent: Boolean = false) {
         if (!reset && (state.mediaLoading || !state.mediaHasNext)) return
         if (reset) {
             mediaJob?.cancel()
@@ -585,12 +586,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val module = state.mediaModule
         val filter = state.mediaFilter
         val page = if (reset) 1 else state.mediaPage + 1
+        val clear = reset && !keepContent
         state = state.copy(
             mediaLoading = true,
             error = null,
-            mediaItems = if (reset) emptyList() else state.mediaItems,
-            mediaPage = if (reset) 1 else state.mediaPage,
-            mediaHasNext = if (reset) false else state.mediaHasNext,
+            mediaItems = if (clear) emptyList() else state.mediaItems,
+            mediaPage = if (clear) 1 else state.mediaPage,
+            mediaHasNext = if (clear) false else state.mediaHasNext,
         )
         mediaJob = viewModelScope.launch {
             val outcome = runCatching { session.media(kind, module, page, filter) }
@@ -677,7 +679,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadFilmography(reset = true)
     }
 
-    fun loadFilmography(reset: Boolean = true) {
+    fun loadFilmography(reset: Boolean = true, keepContent: Boolean = false) {
         if (state.filmographyUrl.isBlank()) return
         if (!reset && (state.filmographyLoading || !state.filmographyHasNext)) return
         if (reset) {
@@ -688,11 +690,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val url = state.filmographyUrl
         val kind = state.filmographyKind
         val page = if (reset) 1 else state.filmographyPage + 1
+        val clear = reset && !keepContent
         state = state.copy(
             filmographyLoading = true,
-            filmographyItems = if (reset) emptyList() else state.filmographyItems,
-            filmographyPage = if (reset) 1 else state.filmographyPage,
-            filmographyHasNext = if (reset) false else state.filmographyHasNext,
+            filmographyItems = if (clear) emptyList() else state.filmographyItems,
+            filmographyPage = if (clear) 1 else state.filmographyPage,
+            filmographyHasNext = if (clear) false else state.filmographyHasNext,
             error = null,
         )
         filmographyJob = viewModelScope.launch {
@@ -728,12 +731,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- watchlists
 
-    fun openWatchlists(kind: Tbd.MediaKind) {
+    fun openWatchlists(kind: Tbd.MediaKind, keepContent: Boolean = false) {
         state = state.copy(
             tab = 1,
             watchlistsOpen = true,
             watchlistKind = kind,
-            watchlists = null,
+            watchlists = if (keepContent && kind == state.watchlistKind) state.watchlists else null,
             watchlistsLoading = true,
             error = null,
         )
@@ -767,11 +770,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- featured archive
 
-    fun openFeatured(previous: Boolean = false) {
+    fun openFeatured(previous: Boolean = false, keepContent: Boolean = false) {
         state = state.copy(
             featuredOpen = true,
             featuredPrevious = previous,
-            featured = null,
+            featured = if (keepContent && previous == state.featuredPrevious) state.featured else null,
             featuredLoading = true,
             error = null,
         )
@@ -1127,7 +1130,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().remove("search_history").apply()
     }
 
-    fun search(reset: Boolean = true) {
+    fun search(reset: Boolean = true, keepContent: Boolean = false) {
         if (!reset && state.busy) return
         if (reset) {
             searchJob?.cancel()
@@ -1138,19 +1141,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val scope = state.searchScope
         val filters = state.searchFilters
         val query = state.query
-        if (reset && query.isNotBlank()) rememberSearch(query)
+        val clear = reset && !keepContent
+        if (clear && query.isNotBlank()) rememberSearch(query)
         state = state.copy(
             busy = true,
             error = null,
             info = null,
-            searchTorrents = if (reset) emptyList() else state.searchTorrents,
-            searchMedia = if (reset) emptyList() else state.searchMedia,
-            searchTopics = if (reset) emptyList() else state.searchTopics,
-            searchFaqs = if (reset) emptyList() else state.searchFaqs,
-            searchUsers = if (reset) emptyList() else state.searchUsers,
-            total = if (reset) null else state.total,
-            page = if (reset) 1 else state.page,
-            hasNext = if (reset) false else state.hasNext,
+            searchTorrents = if (clear) emptyList() else state.searchTorrents,
+            searchMedia = if (clear) emptyList() else state.searchMedia,
+            searchTopics = if (clear) emptyList() else state.searchTopics,
+            searchFaqs = if (clear) emptyList() else state.searchFaqs,
+            searchUsers = if (clear) emptyList() else state.searchUsers,
+            total = if (clear) null else state.total,
+            page = if (clear) 1 else state.page,
+            hasNext = if (clear) false else state.hasNext,
         )
 
         searchJob = viewModelScope.launch {
@@ -1311,15 +1315,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(downloadHistoryQuery = query)
     }
 
-    fun loadDownloadHistory(reset: Boolean = true) {
+    fun loadDownloadHistory(reset: Boolean = true, keepContent: Boolean = false) {
         if (!reset && (state.downloadHistoryLoading || !state.downloadHistoryHasNext)) return
         val page = if (reset) 1 else state.downloadHistoryPage + 1
         val query = state.downloadHistoryQuery
+        val clear = reset && !keepContent
         state = state.copy(
             downloadHistoryLoading = true,
-            downloadHistory = if (reset) emptyList() else state.downloadHistory,
-            downloadHistoryPage = if (reset) 1 else state.downloadHistoryPage,
-            downloadHistoryHasNext = if (reset) false else state.downloadHistoryHasNext,
+            downloadHistory = if (clear) emptyList() else state.downloadHistory,
+            downloadHistoryPage = if (clear) 1 else state.downloadHistoryPage,
+            downloadHistoryHasNext = if (clear) false else state.downloadHistoryHasNext,
         )
         viewModelScope.launch {
             runCatching { session.downloadHistory(query, page) }
@@ -1584,15 +1589,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadRequests(reset = true)
     }
 
-    fun loadRequests(reset: Boolean = true) {
+    fun loadRequests(reset: Boolean = true, keepContent: Boolean = false) {
         if (!reset && (state.requestsLoading || !state.requestHasNext)) return
         val page = if (reset) 1 else state.requestPage + 1
         val mine = if (state.requestMineOnly) state.profile?.userId.orEmpty() else ""
+        val clear = reset && !keepContent
         state = state.copy(
             requestsLoading = true,
-            requests = if (reset) emptyList() else state.requests,
-            requestPage = if (reset) 1 else state.requestPage,
-            requestHasNext = if (reset) false else state.requestHasNext,
+            requests = if (clear) emptyList() else state.requests,
+            requestPage = if (clear) 1 else state.requestPage,
+            requestHasNext = if (clear) false else state.requestHasNext,
         )
         viewModelScope.launch {
             runCatching {
@@ -1654,14 +1660,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadReseed(reset = true)
     }
 
-    fun loadReseed(reset: Boolean = true) {
+    fun loadReseed(reset: Boolean = true, keepContent: Boolean = false) {
         if (!reset && (state.reseedLoading || !state.reseedHasNext)) return
         val page = if (reset) 1 else state.reseedPage + 1
+        val clear = reset && !keepContent
         state = state.copy(
             reseedLoading = true,
-            reseedItems = if (reset) emptyList() else state.reseedItems,
-            reseedPage = if (reset) 1 else state.reseedPage,
-            reseedHasNext = if (reset) false else state.reseedHasNext,
+            reseedItems = if (clear) emptyList() else state.reseedItems,
+            reseedPage = if (clear) 1 else state.reseedPage,
+            reseedHasNext = if (clear) false else state.reseedHasNext,
         )
         viewModelScope.launch {
             runCatching { session.reseedRequests(page) }
@@ -1708,14 +1715,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadBonusHistory(reset = true)
     }
 
-    fun loadBonusHistory(reset: Boolean = true) {
+    fun loadBonusHistory(reset: Boolean = true, keepContent: Boolean = false) {
         if (!reset && (state.bonusHistoryLoading || !state.bonusHistoryHasNext)) return
         val page = if (reset) 1 else state.bonusHistoryPage + 1
+        val clear = reset && !keepContent
         state = state.copy(
             bonusHistoryLoading = true,
-            bonusHistory = if (reset) emptyList() else state.bonusHistory,
-            bonusHistoryPage = if (reset) 1 else state.bonusHistoryPage,
-            bonusHistoryHasNext = if (reset) false else state.bonusHistoryHasNext,
+            bonusHistory = if (clear) emptyList() else state.bonusHistory,
+            bonusHistoryPage = if (clear) 1 else state.bonusHistoryPage,
+            bonusHistoryHasNext = if (clear) false else state.bonusHistoryHasNext,
         )
         viewModelScope.launch {
             runCatching { session.seedbonusHistory(page) }
