@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -82,7 +83,7 @@ fun PosterImage(
  */
 @Composable
 fun rememberScrollAwareHeader(listState: LazyListState, enabled: Boolean = true): Boolean {
-    var visible by remember { mutableStateOf(true) }
+    var visible by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(listState, enabled) {
         if (!enabled) {
             visible = true

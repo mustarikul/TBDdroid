@@ -19,10 +19,13 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,9 +36,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -44,6 +49,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * System animator scale, read the same way Android's own window animations read it.
@@ -121,94 +128,100 @@ fun Modifier.bouncyClickable(
 fun Modifier.staggeredAppear(index: Int = 0): Modifier = this
 
 /**
- * The Material 3 Expressive rotating ring: four rounded, colourful arc segments spin
- * around a circle and breathe gently. Reduced-motion users get the same ring held still.
+ * Material 3 Expressive contained loading indicator: a rounded container holding a soft
+ * lobed shape that slowly rotates while morphing between a circle and a bloom.
+ * Reduced-motion users get the bloom held still.
  */
 @Composable
 fun ExpressiveLoader(
     modifier: Modifier = Modifier,
     size: Dp = 48.dp,
     color: Color = Color.Unspecified,
+    contained: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
-    val palette = if (color == Color.Unspecified) {
-        listOf(
-            scheme.primary,
-            scheme.tertiary,
-            scheme.secondary,
-            scheme.primary.copy(alpha = 0.55f),
-        )
+    val indicator = if (color == Color.Unspecified) scheme.primary else color
+    val container = if (color == Color.Unspecified) {
+        scheme.secondaryContainer
     } else {
-        listOf(
-            color,
-            color.copy(alpha = 0.45f),
-            color,
-            color.copy(alpha = 0.7f),
+        color.copy(alpha = 0.18f)
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .then(
+                if (contained) Modifier.clip(CircleShape).background(container) else Modifier,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        ExpressiveMorph(
+            color = indicator,
+            modifier = Modifier.size(if (contained) size * 0.62f else size),
         )
     }
+}
 
+@Composable
+private fun ExpressiveMorph(color: Color, modifier: Modifier) {
     if (rememberReducedMotion()) {
-        LoadingRing(modifier, size, palette, rotation = 0f, scale = 1f)
+        LoadingMorph(modifier, color, rotation = 0f, morph = 0.45f)
         return
     }
-
     val transition = rememberInfiniteTransition(label = "expressiveLoader")
     val rotation by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1500, easing = LinearEasing),
+            animation = tween(durationMillis = 1800, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
         label = "loaderRotation",
     )
-    val scale by transition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.03f,
+    val morph by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 860, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse,
         ),
-        label = "loaderPulse",
+        label = "loaderMorph",
     )
-    LoadingRing(modifier, size, palette, rotation = rotation, scale = scale)
+    LoadingMorph(modifier, color, rotation = rotation, morph = morph)
 }
 
 @Composable
-private fun LoadingRing(
-    modifier: Modifier,
-    size: Dp,
-    palette: List<Color>,
-    rotation: Float,
-    scale: Float,
-) {
-    Canvas(
-        modifier = modifier
-            .size(size)
-            .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
-    ) {
-        val diameter = this.size.minDimension
-        val strokeWidth = diameter * 0.145f
-        val arcSize = Size(diameter - strokeWidth, diameter - strokeWidth)
-        val topLeft = Offset(
-            x = (this.size.width - arcSize.width) / 2f,
-            y = (this.size.height - arcSize.height) / 2f,
-        )
-        rotate(rotation, pivot = center) {
-            palette.forEachIndexed { index, arcColor ->
-                drawArc(
-                    color = arcColor,
-                    startAngle = index * 90f + 10f,
-                    sweepAngle = 64f,
-                    useCenter = false,
-                    topLeft = topLeft,
-                    size = arcSize,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
-                )
-            }
+private fun LoadingMorph(modifier: Modifier, color: Color, rotation: Float, morph: Float) {
+    Canvas(modifier) {
+        val radius = size.minDimension / 2f
+        val lobes = 7
+        val count = lobes * 2
+        val outer = radius * (0.74f + 0.26f * morph)
+        val inner = radius * (0.74f - 0.16f * morph)
+        val points = ArrayList<Offset>(count)
+        val spin = Math.toRadians(rotation.toDouble())
+        for (i in 0 until count) {
+            val angle = spin + i * (2.0 * Math.PI / count) - Math.PI / 2.0
+            val r = if (i % 2 == 0) outer else inner
+            points.add(
+                Offset(
+                    x = center.x + (cos(angle) * r).toFloat(),
+                    y = center.y + (sin(angle) * r).toFloat(),
+                ),
+            )
         }
+        val path = Path()
+        val start = midpointOf(points[count - 1], points[0])
+        path.moveTo(start.x, start.y)
+        for (i in 0 until count) {
+            val current = points[i]
+            val next = points[(i + 1) % count]
+            val mid = midpointOf(current, next)
+            path.quadraticBezierTo(current.x, current.y, mid.x, mid.y)
+        }
+        path.close()
+        drawPath(path, color)
     }
 }
+
+private fun midpointOf(a: Offset, b: Offset): Offset =
+    Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)

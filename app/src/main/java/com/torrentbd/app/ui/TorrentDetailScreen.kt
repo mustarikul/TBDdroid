@@ -658,7 +658,10 @@ private fun ScreenshotImage(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 when (painter.state) {
-                    is AsyncImagePainter.State.Loading -> ExpressiveLoader(size = 28.dp)
+                    is AsyncImagePainter.State.Loading -> ExpressiveLoader(
+                        size = 18.dp,
+                        contained = false,
+                    )
                     is AsyncImagePainter.State.Error -> Text(
                         text = "Couldn't load image",
                         style = MaterialTheme.typography.labelSmall,
