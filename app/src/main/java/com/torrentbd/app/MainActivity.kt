@@ -12,6 +12,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -102,6 +104,7 @@ import com.torrentbd.app.ui.NotificationsScreen
 import com.torrentbd.app.ui.NoticeBanner
 import com.torrentbd.app.ui.PullToRefresh
 import com.torrentbd.app.ui.ProfileAvatar
+import com.torrentbd.app.ui.ScrollToTopHost
 import com.torrentbd.app.ui.ProfileScreen
 import com.torrentbd.app.ui.ReferenceArticleScreen
 import com.torrentbd.app.ui.ReferenceScreen
@@ -524,8 +527,14 @@ private fun AppRoot(vm: MainViewModel) {
                         modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
                             val forward = routeRank(targetState) >= routeRank(initialState)
-                            if (reduced || instantBack) {
-                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
+                            // Returning to the previous page keeps it completely still: no
+                            // slide-in or fade on the page being revealed and no transition
+                            // replay, matching the committed predictive-back card swap.
+                            // Switching between tabs keeps its directional motion.
+                            val back = initialState !is Route.Tab &&
+                                routeRank(targetState) <= routeRank(initialState)
+                            if (reduced || instantBack || back) {
+                                EnterTransition.None togetherWith ExitTransition.None
                             } else {
                                 // Enter springs forward in Expressive style; the outgoing
                                 // screen glides gently in the same direction as the gesture.
@@ -553,17 +562,19 @@ private fun AppRoot(vm: MainViewModel) {
                         label = "screenTransition",
                     ) { current ->
                         saveableStates.SaveableStateProvider(routeKey(current)) {
-                            val refresh = refreshSpecFor(current, state, vm)
-                            if (refresh != null) {
-                                PullToRefresh(
-                                    refreshing = refresh.refreshing,
-                                    onRefresh = refresh.onRefresh,
-                                    modifier = Modifier.fillMaxSize(),
-                                ) {
+                            ScrollToTopHost(modifier = Modifier.fillMaxSize()) {
+                                val refresh = refreshSpecFor(current, state, vm)
+                                if (refresh != null) {
+                                    PullToRefresh(
+                                        refreshing = refresh.refreshing,
+                                        onRefresh = refresh.onRefresh,
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) {
+                                        RouteContent(route = current, state = state, vm = vm)
+                                    }
+                                } else {
                                     RouteContent(route = current, state = state, vm = vm)
                                 }
-                            } else {
-                                RouteContent(route = current, state = state, vm = vm)
                             }
                         }
                     }
