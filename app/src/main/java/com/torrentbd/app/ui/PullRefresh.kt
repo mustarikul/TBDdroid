@@ -1,5 +1,7 @@
 package com.torrentbd.app.ui
 
+import android.view.HapticFeedbackConstants
+
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -18,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -29,15 +32,21 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 
 /**
  * Material 3 Expressive style pull-to-refresh: drag down past the top of a scrollable
- * child to reveal a small contained indicator. Release past the threshold (or keep
- * pulling while [refreshing]) to run [onRefresh]; the indicator stays parked until the
- * caller clears [refreshing].
+ * child to reveal a small contained indicator. Release past the threshold to run
+ * [onRefresh]; the indicator stays parked until the caller clears [refreshing].
+ *
+ * A pull is only armed by a drag that begins at the very top of the content: any drag
+ * that first scrolls the content (even one that scrolls up to the top) is ignored for
+ * the rest of that gesture, so scrolling never triggers a refresh by accident. The
+ * threshold also needs a deliberate, fairly long pull and gives haptic ticks when it
+ * arms and when the refresh starts.
  */
 @Composable
 fun PullToRefresh(
@@ -50,18 +59,22 @@ fun PullToRefresh(
 ) {
     val reduced = rememberReducedMotion()
     val density = LocalDensity.current
-    val threshold = with(density) { 64.dp.toPx() }
-    val maxPull = with(density) { 116.dp.toPx() }
-    val settle = with(density) { 50.dp.toPx() }
+    val view = LocalView.current
+    val threshold = with(density) { 76.dp.toPx() }
+    val maxPull = with(density) { 124.dp.toPx() }
+    val settle = with(density) { 54.dp.toPx() }
     val maxOffset = with(density) { 76.dp.toPx() }
     var pull by remember { mutableFloatStateOf(0f) }
+    // True once this drag has moved the scrollable content; such a gesture can never
+    // turn into a pull when it reaches the top.
+    var contentMoved by remember { mutableStateOf(false) }
     val currentOnRefresh by rememberUpdatedState(onRefresh)
     val currentRefreshing by rememberUpdatedState(refreshing)
 
-    val connection = remember(enabled, threshold, maxPull) {
+    val connection = remember(enabled, threshold, maxPull, view) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (!enabled || pull <= 0f) return Offset.Zero
+                if (!enabled || source != NestedScrollSource.Drag || pull <= 0f) return Offset.Zero
                 if (available.y < 0f) {
                     val consumed = (-available.y).coerceAtMost(pull)
                     pull -= consumed
@@ -75,15 +88,27 @@ fun PullToRefresh(
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                if (!enabled || currentRefreshing || available.y <= 0f) return Offset.Zero
-                val resistance = 0.55f * (1f - (pull / maxPull).coerceIn(0f, 1f) * 0.55f)
+                if (!enabled || source != NestedScrollSource.Drag) return Offset.Zero
+                if (consumed.y != 0f) {
+                    contentMoved = true
+                    return Offset.Zero
+                }
+                if (currentRefreshing || contentMoved || available.y <= 0f) return Offset.Zero
+                val before = pull
+                val resistance = 0.48f * (1f - (pull / maxPull).coerceIn(0f, 1f) * 0.55f)
                 pull = (pull + available.y * resistance).coerceAtMost(maxPull)
+                if (before < threshold && pull >= threshold) {
+                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                }
                 return Offset(0f, available.y)
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
+                val moved = contentMoved
+                contentMoved = false
                 if (!enabled) return Velocity.Zero
-                if (pull >= threshold && !currentRefreshing) {
+                if (!moved && pull >= threshold && !currentRefreshing) {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     currentOnRefresh()
                     animateTo(settle, reduced)
                 } else if (pull > 0f) {
