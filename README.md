@@ -7,7 +7,15 @@ the forums, a personal shelf and notifications, community requests, Seedbonus an
 overviews, a reference hub (Rules, FAQ, user classes, teams), a daily update check, and
 downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.11.3 “Personal” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.11.4 “Personal” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+
+0.11.4 fixes: pull-to-refresh now only arms from a deliberate pull that begins at the
+very top of the content — a drag that first scrolls the list, even one that reaches the
+top, never triggers a refresh by accident, and the threshold takes a longer pull; the
+pull gives haptic feedback when it arms and when the refresh starts; a circular
+scroll-to-top arrow floats in when a long page has been scrolled well down and glides
+back to the top without touching pull-to-refresh; going back returns to the previous
+page completely static, with no slide-in, fade or swoop animation replayed on it.
 
 0.11.3 fixes: going back now returns to the previous screen exactly as it was left — list
 positions, carousel pages and scroll offsets are preserved and nothing is refetched, so a
