@@ -2119,6 +2119,9 @@ object TbdParser {
                 completed = counts.getOrNull(2) ?: 0,
             )
         }.distinctBy { it.id }
+            // Newest additions lead the deck regardless of the order the home page script
+            // wrote the carousel markup in, so newly added exclusives show first.
+            .sortedByDescending { it.id.toLongOrNull() ?: 0L }
     }
 
     // ---- account details ----

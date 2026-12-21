@@ -399,7 +399,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             showProfile = false,
         )
         when (index) {
-            0 -> loadExclusives()
+            0 -> loadExclusives(force = true)
             1 -> if (state.hubTab == 0) {
                 loadHomeTorrents(reset = state.homeTorrents.isEmpty())
             } else {
