@@ -1065,6 +1065,10 @@ fun WatchlistsScreen(state: UiState, vm: MainViewModel) {
                 enabled = !state.watchlistCreating,
             ) { Text("New watchlist") }
             Spacer(Modifier.weight(1f))
+            if (state.watchlistsOffline) {
+                OfflineChip()
+                Spacer(Modifier.width(6.dp))
+            }
             TextButton(
                 onClick = {
                     runCatching { uri.openUri(Tbd.watchlistsUrl(state.watchlistKind)) }

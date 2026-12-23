@@ -2,6 +2,7 @@ package com.torrentbd.app.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -9,16 +10,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,10 +35,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.torrentbd.app.AppDownloads
+import com.torrentbd.app.AppLanguage
 import com.torrentbd.app.BuildConfig
+import com.torrentbd.app.LocaleHelper
 import com.torrentbd.app.MainViewModel
+import com.torrentbd.app.OfflineCache
+import com.torrentbd.app.R
 import com.torrentbd.app.Tbd
 import com.torrentbd.app.ThemeMode
 import com.torrentbd.app.UiState
@@ -47,6 +59,22 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(state: UiState, vm: MainViewModel) {
+    val context = LocalContext.current
+    val uri = LocalUriHandler.current
+    val tabLabels = listOf(
+        R.string.nav_exclusives,
+        R.string.nav_torrents,
+        R.string.nav_search,
+        R.string.nav_forums,
+        R.string.nav_settings,
+    )
+
+    fun pickLanguage(language: AppLanguage) {
+        if (state.language == language) return
+        vm.setLanguage(language)
+        LocaleHelper.findActivity(context)?.recreate()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -54,134 +82,314 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Card(Modifier.fillMaxWidth().staggeredAppear(0)) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Appearance", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
+        // ------------------------------------------------------------ Appearance
+        SettingsCard(Modifier.staggeredAppear(0)) {
+            SettingsHeading(
+                title = stringResource(R.string.settings_appearance),
+                description = stringResource(R.string.settings_appearance_desc),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.settings_theme),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ThemeMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = state.themeMode == mode,
+                        onClick = { vm.setThemeMode(mode) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = when (mode) {
+                                    ThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
+                                    ThemeMode.LIGHT -> Icons.Default.LightMode
+                                    ThemeMode.DARK -> Icons.Default.DarkMode
+                                },
+                                contentDescription = null,
+                            )
+                        },
+                        label = {
+                            Text(
+                                when (mode) {
+                                    ThemeMode.SYSTEM -> stringResource(R.string.theme_system)
+                                    ThemeMode.LIGHT -> stringResource(R.string.theme_light)
+                                    ThemeMode.DARK -> stringResource(R.string.theme_dark)
+                                },
+                            )
+                        },
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            SwitchSettingRow(
+                title = stringResource(R.string.settings_dynamic_color),
+                description = stringResource(R.string.settings_dynamic_color_desc),
+                checked = state.dynamicColor,
+                onCheckedChange = vm::setDynamicColor,
+            )
+            SwitchSettingRow(
+                title = stringResource(R.string.settings_amoled),
+                description = stringResource(R.string.settings_amoled_desc),
+                checked = state.amoledDark,
+                onCheckedChange = vm::setAmoledDark,
+            )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text(
+                text = stringResource(R.string.settings_language),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.settings_language_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AppLanguage.entries.forEach { language ->
+                    FilterChip(
+                        selected = state.language == language,
+                        onClick = { pickLanguage(language) },
+                        label = {
+                            Text(
+                                when (language) {
+                                    AppLanguage.SYSTEM -> stringResource(R.string.lang_system)
+                                    AppLanguage.ENGLISH -> stringResource(R.string.lang_english)
+                                    AppLanguage.BENGALI -> stringResource(R.string.lang_bengali)
+                                },
+                            )
+                        },
+                    )
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            var fontScale by remember(state.fontScale) { mutableFloatStateOf(state.fontScale) }
+            // Apply after a short pause in dragging so the whole app is not
+            // re-laid-out on every pixel of the slider.
+            LaunchedEffect(fontScale) {
+                if (fontScale != state.fontScale) {
+                    delay(160)
+                    vm.setFontScale(fontScale)
+                }
+            }
+            Text(
+                text = stringResource(R.string.settings_text_size),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.settings_text_size_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.settings_text_size_sample),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("A", fontSize = 12.sp)
+                Slider(
+                    value = fontScale,
+                    onValueChange = { fontScale = it },
+                    valueRange = 0.85f..1.35f,
+                    steps = 9,
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                )
+                Text("A", fontSize = 24.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "Choose the theme, or follow the system setting.",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = stringResource(
+                        R.string.settings_text_size_value,
+                        (fontScale * 100).roundToInt(),
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(10.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    ThemeMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = state.themeMode == mode,
-                            onClick = { vm.setThemeMode(mode) },
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = when (mode) {
-                                        ThemeMode.SYSTEM -> Icons.Default.BrightnessAuto
-                                        ThemeMode.LIGHT -> Icons.Default.LightMode
-                                        ThemeMode.DARK -> Icons.Default.DarkMode
-                                    },
-                                    contentDescription = null,
-                                )
-                            },
-                            label = { Text(mode.label) },
-                        )
-                    }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { fontScale = 1f }) {
+                    Text(stringResource(R.string.settings_reset))
                 }
             }
         }
 
-        Card(Modifier.fillMaxWidth().staggeredAppear(1)) {
-            Column(Modifier.padding(16.dp)) {
-                var fontScale by remember(state.fontScale) { mutableFloatStateOf(state.fontScale) }
-                // Apply after a short pause in dragging so the whole app is not
-                // re-laid-out on every pixel of the slider.
-                LaunchedEffect(fontScale) {
-                    if (fontScale != state.fontScale) {
-                        delay(160)
-                        vm.setFontScale(fontScale)
-                    }
-                }
-
-                Text("Text size", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Scales every label and paragraph in the app while keeping your system font size.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "Torrents, forums and settings scale with your choice.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("A", fontSize = 12.sp)
-                    Slider(
-                        value = fontScale,
-                        onValueChange = { fontScale = it },
-                        valueRange = 0.85f..1.35f,
-                        steps = 9,
-                        modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+        // ------------------------------------------------------------ Behaviour
+        SettingsCard(Modifier.staggeredAppear(1)) {
+            SettingsHeading(
+                title = stringResource(R.string.settings_behaviour),
+                description = null,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.settings_start_tab),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.settings_start_tab_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                tabLabels.forEachIndexed { index, labelRes ->
+                    FilterChip(
+                        selected = state.startTab == index,
+                        onClick = { vm.setStartTab(index) },
+                        label = { Text(stringResource(labelRes)) },
                     )
-                    Text("A", fontSize = 24.sp)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.settings_default_search),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.settings_default_search_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Tbd.SearchScope.entries.forEach { scope ->
+                    FilterChip(
+                        selected = state.searchScope == scope,
+                        onClick = { vm.setDefaultSearchScope(scope) },
+                        label = { Text(scope.label) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            SwitchSettingRow(
+                title = stringResource(R.string.settings_data_saver),
+                description = stringResource(R.string.settings_data_saver_desc),
+                checked = state.dataSaver,
+                onCheckedChange = vm::setDataSaver,
+            )
+            SwitchSettingRow(
+                title = stringResource(R.string.settings_background_checks),
+                description = stringResource(R.string.settings_background_desc),
+                checked = state.backgroundChecks,
+                onCheckedChange = vm::setBackgroundChecks,
+            )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = "${(fontScale * 100).roundToInt()}% of system text size",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = stringResource(R.string.settings_my_downloads),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_my_downloads_desc) +
+                            " (${state.localDownloads.size})",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.weight(1f))
-                    TextButton(onClick = { fontScale = 1f }) { Text("Reset") }
+                }
+                Spacer(Modifier.width(10.dp))
+                OutlinedButton(onClick = vm::openMyDownloads) {
+                    Text(stringResource(R.string.settings_open))
                 }
             }
         }
 
-        Card(Modifier.fillMaxWidth().staggeredAppear(2)) {
-            Column(Modifier.padding(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Data saver", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            "Skips posters and profile pictures in lists to save mobile data.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Switch(
-                        checked = state.dataSaver,
-                        onCheckedChange = vm::setDataSaver,
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
+        // ------------------------------------------------------------ Privacy & security
+        SettingsCard(Modifier.staggeredAppear(2)) {
+            SettingsHeading(
+                title = stringResource(R.string.settings_privacy),
+                description = stringResource(R.string.settings_privacy_desc),
+            )
+            Spacer(Modifier.height(8.dp))
+            SwitchSettingRow(
+                title = stringResource(R.string.settings_app_lock),
+                description = stringResource(R.string.settings_app_lock_desc),
+                checked = state.appLockEnabled,
+                onCheckedChange = vm::setAppLockEnabled,
+            )
+            HorizontalDivider(Modifier.padding(vertical = 8.dp))
+            Text(
+                text = stringResource(R.string.settings_clear_cache),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.settings_clear_cache_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = vm::clearCache) {
                 Text(
-                    "Recently viewed and cached reference pages",
-                    style = MaterialTheme.typography.labelLarge,
+                    stringResource(
+                        R.string.settings_clear_cache_button,
+                        OfflineCache.formatSize(state.cacheSize),
+                    ),
                 )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    "Stored only on this device; clearing them does not touch your bookmarks or " +
-                        "downloads on the site.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(onClick = vm::clearLocalData) { Text("Clear local data") }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.settings_clear_local),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = stringResource(R.string.settings_clear_local_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = vm::clearLocalData) {
+                Text(stringResource(R.string.settings_clear_local_button))
+            }
+            HorizontalDivider(Modifier.padding(vertical = 10.dp))
+            Text(
+                text = stringResource(R.string.settings_session),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_session_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = vm::signOut) {
+                Text(stringResource(R.string.settings_sign_out))
             }
         }
 
-        Card(Modifier.fillMaxWidth().staggeredAppear(3)) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Updates", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    "Checks GitHub releases at most once a day on launch.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(10.dp))
+        // ------------------------------------------------------------ Updates
+        SettingsCard(Modifier.staggeredAppear(3)) {
+            SettingsHeading(
+                title = stringResource(R.string.settings_updates),
+                description = stringResource(R.string.settings_updates_desc),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
                     onClick = vm::checkForUpdates,
                     enabled = !state.updateChecking,
@@ -190,79 +398,57 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                         ExpressiveLoader(size = 16.dp)
                         Spacer(Modifier.width(8.dp))
                     }
-                    Text(if (state.updateChecking) "Checking…" else "Check for updates")
+                    Text(
+                        if (state.updateChecking) stringResource(R.string.settings_checking)
+                        else stringResource(R.string.settings_check_updates),
+                    )
                 }
-            }
-        }
-
-        Card(Modifier.fillMaxWidth().staggeredAppear(4)) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Session", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.weight(1f))
                 Text(
-                    "Signed in. The app keeps only the site's session cookies; your password " +
-                        "was typed on the site's own login page, never here.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "TorrentBD binds the session to your IP by default (_bind_ip), so switching " +
-                        "between Wi-Fi and mobile data will ask you to sign in again.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = vm::signOut) { Text("Sign out and clear cookies") }
-            }
-        }
-
-        Card(Modifier.fillMaxWidth().staggeredAppear(3)) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Keep your torrents private", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Every .torrent file the site gives you carries your personal passkey in its " +
-                        "announce URL. Sharing one hands over your account. Downloads are saved " +
-                        "in your phone's public Downloads folder — open one with your torrent " +
-                        "client, and never send it to other people.",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = stringResource(
+                        R.string.settings_version,
+                        BuildConfig.VERSION_NAME,
+                        BuildConfig.VERSION_CODE,
+                    ),
+                    style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
 
-        Card(Modifier.fillMaxWidth().staggeredAppear(4)) {
-            Column(Modifier.padding(16.dp)) {
-                Text("Site", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
-                Text(Tbd.BASE, style = MaterialTheme.typography.bodySmall)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Downloads are limited to .torrent files from download.php. The app does not " +
-                        "join swarms, seed, or fetch any content.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        // ------------------------------------------------------------ About
+        SettingsCard(Modifier.staggeredAppear(4)) {
+            SettingsHeading(
+                title = stringResource(R.string.settings_about),
+                description = stringResource(R.string.settings_about_desc, BuildConfig.VERSION_NAME),
+            )
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                onClick = { runCatching { uri.openUri("https://github.com/mustarikul/TBDdroid") } },
+            ) {
+                Text(stringResource(R.string.settings_source))
             }
+            HorizontalDivider(Modifier.padding(vertical = 6.dp))
+            Text(
+                text = stringResource(R.string.settings_private_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(R.string.settings_private_desc),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
-        Card(Modifier.fillMaxWidth().staggeredAppear(5)) {
-            Column(Modifier.padding(16.dp)) {
-                Text("About", style = MaterialTheme.typography.titleMedium)
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "TBDdroid ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Unofficial client. Using it may conflict with the tracker's rules, and " +
-                        "downloading copyrighted material may be illegal where you live. Your account, your call.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        SettingsCard(Modifier.staggeredAppear(5)) {
+            SettingsHeading(
+                title = stringResource(R.string.settings_site),
+                description = stringResource(R.string.settings_site_desc),
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(Tbd.BASE, style = MaterialTheme.typography.bodySmall)
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
@@ -272,5 +458,68 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+@Composable
+private fun SettingsCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Card(modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), content = content)
+    }
+}
+
+@Composable
+private fun SettingsHeading(title: String, description: String?) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.semantics { heading() },
+    )
+    if (!description.isNullOrBlank()) {
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SwitchSettingRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
     }
 }

@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +29,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
@@ -51,22 +55,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.torrentbd.app.ActivityInfo
+import com.torrentbd.app.AppDownloads
 import com.torrentbd.app.ActivityTorrent
 import com.torrentbd.app.BonusHistoryItem
 import com.torrentbd.app.CommentItem
 import com.torrentbd.app.DownloadHistoryItem
 import com.torrentbd.app.HnrItem
+import com.torrentbd.app.LocalDownload
 import com.torrentbd.app.MainViewModel
 import com.torrentbd.app.NotificationItem
 import com.torrentbd.app.RequestAction
 import com.torrentbd.app.RequestDetail
+import com.torrentbd.app.R
 import com.torrentbd.app.RequestItem
 import com.torrentbd.app.ReseedRequest
 import com.torrentbd.app.SeedRate
@@ -131,10 +142,14 @@ fun BookmarksScreen(state: UiState, vm: MainViewModel) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "Bookmarks",
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).semantics { heading() },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    if (state.bookmarksOffline) {
+                        OfflineChip()
+                        Spacer(Modifier.width(6.dp))
+                    }
                     IconButton(
                         onClick = { vm.loadBookmarks(force = true) },
                         enabled = !state.bookmarksLoading,
@@ -1841,5 +1856,115 @@ private fun HnrCard(item: HnrItem, state: UiState, vm: MainViewModel, modifier: 
             busy = busyCoupon,
             destructive = true,
         )
+    }
+}
+
+// ---------------------------------------------------------------- my downloads (0.13.0)
+
+@Composable
+fun MyDownloadsScreen(state: UiState, vm: MainViewModel) {
+    val context = LocalContext.current
+    val items = state.localDownloads
+    if (items.isEmpty()) {
+        CenteredMessage(text = stringResource(R.string.downloads_empty))
+        return
+    }
+    LazyColumn(
+        state = rememberScrollToTopListState(),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item(key = "downloads-head") {
+            Column {
+                Text(
+                    text = stringResource(R.string.downloads_title) + " (${items.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "Saved in Download/TBDdroid on this device. Each file carries your " +
+                        "personal passkey, so share with care.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        itemsIndexed(items, key = { _, entry -> "mydl-${entry.id}-${entry.savedAt}" }) { index, entry ->
+            LocalDownloadCard(
+                entry = entry,
+                onOpenWith = { AppDownloads.openWith(context, entry) },
+                onShare = { AppDownloads.share(context, entry) },
+                onDetail = { vm.openLocalDownloadDetail(entry.id) },
+                onRemove = { vm.removeLocalDownload(entry.id) },
+                modifier = Modifier.staggeredAppear(index),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LocalDownloadCard(
+    entry: LocalDownload,
+    onOpenWith: () -> Unit,
+    onShare: () -> Unit,
+    onDetail: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Text(
+                text = entry.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = entry.fileName,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            val meta = listOf(
+                AppDownloads.formatSize(entry.sizeBytes),
+                AppDownloads.formatDate(entry.savedAt),
+                entry.location,
+            ).filter { it.isNotBlank() }
+            Text(
+                text = meta.joinToString("  ?  "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                TextButton(onClick = onOpenWith, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.downloads_open_with))
+                }
+                TextButton(onClick = onShare, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(stringResource(R.string.downloads_share))
+                }
+                TextButton(onClick = onDetail, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.downloads_detail))
+                }
+                TextButton(onClick = onRemove, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text(stringResource(R.string.downloads_remove))
+                }
+            }
+        }
     }
 }

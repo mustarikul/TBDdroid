@@ -112,6 +112,10 @@ fun ReferenceScreen(state: UiState, vm: MainViewModel) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            if (state.referenceOffline) {
+                                OfflineChip()
+                                Spacer(Modifier.width(6.dp))
+                            }
                             if (state.referenceLoading) {
                                 ExpressiveLoader(size = 18.dp)
                             } else {
@@ -235,6 +239,10 @@ fun ReferenceArticleScreen(state: UiState, vm: MainViewModel) {
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
+                if (state.referenceArticleOffline) {
+                    Spacer(Modifier.height(4.dp))
+                    OfflineChip()
+                }
                 if (state.referenceArticleLoading) {
                     Spacer(Modifier.height(4.dp))
                     ExpressiveLoader(size = 16.dp)

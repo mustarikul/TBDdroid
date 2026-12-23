@@ -61,6 +61,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImagePainter
@@ -145,7 +147,12 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 5,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.semantics { heading() },
                     )
+                    if (state.torrentDetailOffline) {
+                        Spacer(Modifier.height(6.dp))
+                        OfflineChip()
+                    }
                     if (detail.imdbRating.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
                         ImdbRatingBadge(

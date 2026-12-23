@@ -105,13 +105,19 @@ private val TbdTypography = BaseTypography.copy(
 fun TbdTheme(
     dark: Boolean = isSystemInDarkTheme(),
     dynamic: Boolean = true,
+    amoled: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val colorScheme = if (dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        if (dark) DarkScheme else LightScheme
+    val colorScheme = when {
+        dynamic && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        dark && amoled -> DarkScheme.copy(
+            background = Color.Black,
+            surface = Color.Black,
+        )
+        dark -> DarkScheme
+        else -> LightScheme
     }
     MaterialTheme(
         colorScheme = colorScheme,
