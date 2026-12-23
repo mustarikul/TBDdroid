@@ -102,6 +102,7 @@ import com.torrentbd.app.ui.HomeTorrentsScreen
 import com.torrentbd.app.ui.LoadingScreen
 import com.torrentbd.app.ui.LocalDataSaver
 import com.torrentbd.app.ui.LoginScreen
+import com.torrentbd.app.ui.MailboxScreen
 import com.torrentbd.app.ui.MediaDetailScreen
 import com.torrentbd.app.ui.NotificationsScreen
 import com.torrentbd.app.ui.NoticeBanner
@@ -126,6 +127,7 @@ import com.torrentbd.app.ui.bouncyClickable
 import com.torrentbd.app.ui.rememberReducedMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
@@ -324,6 +326,7 @@ private fun refreshSpecFor(route: Route, state: UiState, vm: MainViewModel): Ref
         is Overlay.Reference -> RefreshSpec(state.referenceLoading) { vm.retryReference() }
         Overlay.UserClasses -> RefreshSpec(state.userClassesLoading) { vm.loadUserClasses() }
         Overlay.Teams -> RefreshSpec(state.teamsLoading) { vm.loadTeams() }
+        Overlay.Mailbox -> RefreshSpec(state.mailboxLoading) { vm.loadMailbox(force = true) }
         is Overlay.ReferenceArticle, is Overlay.RequestDetail -> null
     }
     else -> null
@@ -478,6 +481,15 @@ private fun SignedInApp(
     LaunchedEffect(routeKey(route)) {
         backProgress.snapTo(0f)
         gestureKey = null
+    }
+
+    // Success notices behave like snackbars: they dismiss themselves after a few seconds.
+    LaunchedEffect(state.info) {
+        val message = state.info
+        if (message != null) {
+            delay(6000L)
+            vm.dismissInfo(message)
+        }
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -736,6 +748,7 @@ private fun OverlayContent(overlay: Overlay, state: UiState, vm: MainViewModel) 
         is Overlay.ReferenceArticle -> ReferenceArticleScreen(state, vm)
         Overlay.UserClasses -> UserClassesScreen(state, vm)
         Overlay.Teams -> TeamsScreen(state, vm)
+        Overlay.Mailbox -> MailboxScreen(state, vm)
     }
 }
 

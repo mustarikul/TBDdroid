@@ -571,6 +571,12 @@ data class MediaDetail(
     val writers: List<MediaCredit> = emptyList(),
     val cast: List<MediaCredit> = emptyList(),
     val facts: List<Pair<String, String>> = emptyList(),
+    /** Site content id used by the rating and watchlist forms, when present. */
+    val icId: String = "",
+    /** The signed-in user's own rating (10-100), when one was pre-filled. */
+    val myRating: Int? = null,
+    /** Existing watchlists of this kind: id to display name. */
+    val watchlists: List<Pair<String, String>> = emptyList(),
 )
 
 /** Who uploaded a torrent, with rank, reputation and badges from its page. */
@@ -587,6 +593,7 @@ data class UploaderInfo(
 data class Watchlist(
     val name: String,
     val items: List<MediaItem> = emptyList(),
+    val id: String = "",
 )
 
 /** One row on featured-torrents.php (current queue or the previous archive). */
@@ -630,6 +637,8 @@ data class TorrentDetail(
     val ratingLinks: Map<String, String> = emptyMap(),
     /** Uploader strip: name, user id, rank, reputation and badges. */
     val uploader: UploaderInfo? = null,
+    /** Participation state: bookmark flag, content id, available action buttons. */
+    val action: TorrentActionInfo = TorrentActionInfo(),
 )
 
 /** A card from the site home page's "Exclusives" carousel. */
@@ -753,6 +762,13 @@ data class RequestDetail(
     val rows: List<Pair<String, String>> = emptyList(),
     val description: String = "",
     val url: String = "",
+    val requester: String = "",
+    val votes: String = "",
+    val canVote: Boolean = false,
+    val canFill: Boolean = false,
+    val hasDelete: Boolean = false,
+    val hasDiscard: Boolean = false,
+    val hasReset: Boolean = false,
 )
 
 data class ReseedRequest(
@@ -773,6 +789,14 @@ data class SeedbonusShopItem(
     val name: String,
     val cost: String = "",
     val description: String = "",
+    /** Hidden inputs (and the submit button's name/value) of the redeem form. */
+    val fields: List<Pair<String, String>> = emptyList(),
+    /** Extra confirmation text supplied by the site's confirm-ext form, when any. */
+    val confirmText: String = "",
+    /** True only when the form is a plain hidden-field redeem form we can replay. */
+    val redeemable: Boolean = false,
+    /** Why this item stays read-only, when it is not redeemable. */
+    val note: String = "",
 )
 
 data class SeedbonusPage(
@@ -803,6 +827,9 @@ data class HnrItem(
     val seedtime: String = "",
     val seedToGo: String = "",
     val data: String = "",
+    /** Seedbonus cost shown by the site for the next zap, when offered. */
+    val zapCost: String = "",
+    val canZapCoupon: Boolean = false,
 )
 
 data class HnrPage(
@@ -910,6 +937,8 @@ data class ForumTopicPage(
     val posts: List<ForumPost>,
     val page: Int,
     val hasNext: Boolean,
+    /** Reply/follow/bookmark flags and which posts can be voted on. */
+    val extra: ForumExtra = ForumExtra(),
 )
 
 /** The signed-in user's card from account-details.php. */
@@ -1266,6 +1295,7 @@ object TbdParser {
             doc.select("table.movie-torrents-table tbody tr").mapNotNull { parseMediaTorrent(it) } +
                 doc.select("table.tv-table tbody tr").mapNotNull { parseMediaTorrent(it) }
             ).distinctBy { it.id }
+        val participation = ParticipateParser.parseMediaParticipation(html)
 
         return MediaDetail(
             id = id,
@@ -1289,6 +1319,9 @@ object TbdParser {
             writers = credits("Writer"),
             cast = credits("Stars"),
             facts = facts,
+            icId = participation.icId,
+            myRating = participation.myRating,
+            watchlists = participation.watchlists,
         )
     }
 
@@ -1634,6 +1667,7 @@ object TbdParser {
             trailerUrl = trailerUrl,
             ratingLinks = ratingLinks,
             uploader = parseUploader(doc),
+            action = ParticipateParser.parseTorrentAction(html),
         )
     }
 
@@ -2450,6 +2484,7 @@ object TbdParser {
             posts = posts,
             page = page,
             hasNext = pages.any { it > page },
+            extra = ParticipateParser.parseForumExtra(html),
         )
     }
 
@@ -3043,12 +3078,36 @@ object TbdParser {
             htmlBlockText(copy)
         }.orEmpty().take(6000).trim()
 
+        val requester = rows.entries.firstOrNull {
+            it.key.contains("Requested by", ignoreCase = true)
+        }?.value?.substringBefore("(")?.trim().orEmpty()
+        val votes = rows.entries.firstOrNull {
+            it.key.equals("Votes", ignoreCase = true)
+        }?.value?.takeWhile { ch -> ch.isDigit() }.orEmpty()
+        val forms = doc.select("form")
+        val canVote = forms.any { form ->
+            form.selectFirst("input[name=module][value=voteForRequest]") != null
+        }
+        val canFill = forms.any { form ->
+            form.selectFirst("input[name=request_fill_url]") != null
+        }
+        fun hasButton(module: String): Boolean = forms.any { form ->
+            form.select("button[name=module]").any { it.attr("value") == module }
+        }
+
         return RequestDetail(
             id = id,
             title = title.ifEmpty { "Request #$id" },
             rows = rows.toList(),
             description = description,
             url = Tbd.requestDetailUrl(id),
+            requester = requester,
+            votes = votes,
+            canVote = canVote,
+            canFill = canFill,
+            hasDelete = hasButton("deleteRequest"),
+            hasDiscard = hasButton("discardRequest"),
+            hasReset = hasButton("resetRequest"),
         )
     }
 
@@ -3194,62 +3253,12 @@ object TbdParser {
             }
         }
 
-        val preferred = doc.select(
-            ".shop-item, .shop-card, .store-item, .product-card, .sb-item, .seedbonus-item, [data-cost]",
-        ).toList()
-        var candidates = preferred.filter { clean(it.text()).length > 6 }
-        if (candidates.isEmpty()) {
-            val costRegex = Regex(
-                "(?i)(?:cost|price)\\s*[:\\-]?\\s*[\\d,]+|" +
-                    "[\\d,]+\\s*(?:seedbonus|seed bonus|SB|points|pts)\\b|\\b(?:seedbonus|points)\\b",
-            )
-            candidates = doc.select(".card, .card-panel").toList().filter { card ->
-                clean(card.text()).length in 10..700 && costRegex.containsMatchIn(card.text()) &&
-                    !clean(card.text()).contains("How it works", ignoreCase = true) &&
-                    card.selectFirst("form[action*=login]") == null
-            }.filter { card ->
-                doc.select(".card, .card-panel").toList().none { other ->
-                    other !== card && other.parents().contains(card) &&
-                        costRegex.containsMatchIn(other.text())
-                }
-            }
-        }
-
-        val shop = mutableListOf<SeedbonusShopItem>()
-        candidates.forEach { card ->
-            val nameNode = card.selectFirst(
-                "h1, h2, h3, h4, h5, h6, .shop-name, .product-name, .item-name, .card-title, .title, strong",
-            )
-            var name = clean(nameNode?.text())
-            val full = clean(card.text())
-            val cost = card.selectFirst("[data-cost]")?.attr("data-cost")?.trim().orEmpty()
-                .ifEmpty { clean(card.selectFirst(".cost, .price, .bonus-cost, .points, .shop-cost")?.text()) }
-                .ifEmpty {
-                    Regex("(?i)(?:cost|price)\\s*[:\\-]?\\s*([\\d,]+(?:\\s*(?:SB|pts|points|seedbonus))?)")
-                        .find(full)?.groupValues?.get(1).orEmpty()
-                }
-                .ifEmpty {
-                    Regex("(?i)([\\d,]+(?:\\s*(?:seedbonus|seed bonus|SB|points|pts)))").find(full)
-                        ?.value.orEmpty()
-                }
-            if (name.isEmpty()) {
-                name = full.takeWhile { it != '\n' }.trim().take(80)
-            }
-            val desc = clean(
-                card.selectFirst(".description, .shop-description, .product-description, .card-text, p")
-                    ?.text(),
-            ).ifEmpty {
-                full.removePrefix(name).removePrefix(cost).trim(' ', '-', ':', '–', '·').take(240)
-            }
-            if (name.isNotEmpty() && (cost.isNotEmpty() || desc.isNotEmpty())) {
-                shop += SeedbonusShopItem(name = name, cost = cost.trim(), description = desc)
-            }
-        }
+        val shop = ParticipateParser.parseShop(html)
 
         return SeedbonusPage(
             balance = balance,
             howItWorks = howItems.distinct().take(15),
-            shop = shop.distinctBy { it.name.lowercase() + "|" + it.cost },
+            shop = shop,
         )
     }
 
@@ -3429,9 +3438,15 @@ object TbdParser {
                 )
             }
         }
+        val (zapCosts, couponTids) = ParticipateParser.parseHnrActions(html)
         return HnrPage(
             intro = introParts.distinct().joinToString("\n\n").take(1500),
-            items = items.values.toList(),
+            items = items.values.map { item ->
+                item.copy(
+                    zapCost = zapCosts[item.torrentId].orEmpty(),
+                    canZapCoupon = item.torrentId in couponTids,
+                )
+            },
         )
     }
 

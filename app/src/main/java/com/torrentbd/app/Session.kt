@@ -91,7 +91,18 @@ class TbdSession(context: Context) {
 
     suspend fun watchlists(kind: Tbd.MediaKind): List<Watchlist> {
         val html = getHtml(Tbd.watchlistsUrl(kind))
-        return TbdParser.parseWatchlists(html, kind)
+        val summaries = ParticipateParser.parseWatchlistSummaries(html)
+        if (summaries.isEmpty()) return TbdParser.parseWatchlists(html, kind)
+        return summaries.map { (id, name) ->
+            val page = runCatching {
+                getHtml(Tbd.BASE + "/watchlists.php?module=show&id=" + id)
+            }.getOrNull()
+            Watchlist(
+                name = name,
+                items = page?.let { ParticipateParser.parseWatchlistItems(it, kind) }.orEmpty(),
+                id = id,
+            )
+        }
     }
 
     suspend fun featured(previous: Boolean): List<FeaturedTorrent> {
@@ -478,7 +489,7 @@ class TbdSession(context: Context) {
 
     // ---------------------------------------------------------------- transport
 
-    private suspend fun getHtml(url: String): String = withContext(Dispatchers.IO) {
+    internal suspend fun getHtml(url: String): String = withContext(Dispatchers.IO) {
         val request = Request.Builder()
             .url(url)
             .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
@@ -493,6 +504,12 @@ class TbdSession(context: Context) {
             body
         }
     }
+
+    internal suspend fun postPage(
+        path: String,
+        fields: List<Pair<String, String>>,
+        referer: String,
+    ): String = postForm(path, fields, referer)
 
     private suspend fun postForm(
         path: String,
@@ -519,7 +536,7 @@ class TbdSession(context: Context) {
     }
 
     /** POST that accepts JSON / plain-text AJAX replies (ajscripts.php tasks). */
-    private suspend fun postRaw(
+    internal suspend fun postRaw(
         path: String,
         fields: List<Pair<String, String>>,
         referer: String,

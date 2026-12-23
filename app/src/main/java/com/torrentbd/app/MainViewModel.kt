@@ -41,7 +41,11 @@ sealed interface Overlay {
     data class ReferenceArticle(val kind: Tbd.ReferenceKind, val url: String, val title: String) : Overlay
     data object UserClasses : Overlay
     data object Teams : Overlay
+    data object Mailbox : Overlay
 }
+
+/** Choices offered by the request detail screen in 0.12.0. */
+enum class RequestAction { VOTE, FILL, DELETE, DISCARD, RESET }
 
 data class UiState(
     val checking: Boolean = true,
@@ -228,6 +232,36 @@ data class UiState(
     // hit & run
     val hnr: HnrPage? = null,
     val hnrLoading: Boolean = false,
+
+    // ---- 0.12.0 participation ----
+    val actionBusy: String = "",
+    val actionDone: Set<String> = emptySet(),
+    val commentPosting: Boolean = false,
+    val commentPostedAt: Long = 0L,
+    val commentVersion: Int = 0,
+    val bbPreview: String? = null,
+    val bbPreviewLoading: Boolean = false,
+    val requestForm: RequestFormOptions? = null,
+    val requestFormLoading: Boolean = false,
+    val requestFormVersion: Int = 0,
+    val requestActionBusy: Boolean = false,
+    val requestDetailVersion: Int = 0,
+    val seedbonusBusy: String = "",
+    val hnrBusy: String = "",
+    val mediaBusy: String = "",
+    val watchlistCreating: Boolean = false,
+    val watchlistVersion: Int = 0,
+    val forumActionBusy: String = "",
+    val forumReplyPosting: Boolean = false,
+    val forumReplyVersion: Int = 0,
+    val mailboxThreads: List<MailThread> = emptyList(),
+    val mailboxLoading: Boolean = false,
+    val mailboxQuery: String = "",
+    val mailboxLoaded: Boolean = false,
+    val mailSending: Boolean = false,
+    val mailVersion: Int = 0,
+    val pmCheck: PmCheck? = null,
+    val pmChecking: Boolean = false,
 
     // reference hub
     val referenceDoc: ReferenceDoc? = null,
@@ -826,6 +860,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             commentsHasNext = false,
             commentsTotal = null,
             commentsLoading = false,
+            bbPreview = null,
+            bbPreviewLoading = false,
             error = null,
         )
         viewModelScope.launch {
@@ -867,6 +903,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             commentsHasNext = false,
             commentsTotal = null,
             commentsLoading = false,
+            bbPreview = null,
+            bbPreviewLoading = false,
         )
     }
 
@@ -1008,6 +1046,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             forumBoardLoading = true,
             forumTitle = title,
             forumId = id,
+            bbPreview = null,
+            bbPreviewLoading = false,
             error = null,
         )
         viewModelScope.launch {
@@ -1032,6 +1072,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             forumTitle = "",
             forumId = "",
             forumTopicId = "",
+            bbPreview = null,
+            bbPreviewLoading = false,
         )
     }
 
@@ -1042,6 +1084,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             forumTopicLoading = true,
             forumTitle = title,
             forumTopicId = id,
+            bbPreview = null,
+            bbPreviewLoading = false,
             error = null,
         )
         viewModelScope.launch {
@@ -1073,6 +1117,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             forumTopicLoading = false,
             forumTopicId = "",
             forumTitle = state.forumBoard?.title.orEmpty(),
+            bbPreview = null,
+            bbPreviewLoading = false,
         )
     }
 
@@ -1281,6 +1327,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissMessage() {
         state = state.copy(info = null, error = null)
+    }
+
+    /** Auto-dismiss for the success banner, without clearing a newer error. */
+    fun dismissInfo(message: String) {
+        if (state.info == message) state = state.copy(info = null)
     }
 
     // ---------------------------------------------------------------- 0.11.0 personal shelf
@@ -1518,10 +1569,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------------------------------------------------------------- torrent comments (read only)
 
-    private fun loadComments(torrentId: String, page: Int, reset: Boolean) {
+    private fun loadComments(torrentId: String, page: Int, reset: Boolean, force: Boolean = false) {
         if (state.torrentDetailId != torrentId) return
         if (!reset && (state.commentsLoading || !state.commentsHasNext)) return
-        if (reset && state.commentsLoading) return
+        if (reset && state.commentsLoading && !force) return
         state = state.copy(
             commentsLoading = true,
             comments = if (reset) emptyList() else state.comments,
@@ -2037,6 +2088,624 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 state = state.copy(overlay = null, error = null)
             }
         }
+    }
+
+    // ---------------------------------------------------------------- 0.12.0 participation
+
+    /**
+     * Runs one user-initiated write. Controls are disabled while the call is in flight,
+     * the call is never retried automatically, and the site's answer becomes either the
+     * success or the failure banner.
+     */
+    private fun launchWrite(
+        onStart: () -> Unit,
+        onFinish: () -> Unit,
+        call: suspend () -> ActionOutcome,
+        onSuccess: (ActionOutcome) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            state = state.copy(error = null, info = null)
+            onStart()
+            val outcome = try {
+                call()
+            } catch (failure: Throwable) {
+                onFinish()
+                val message = failure.message ?: "Request failed"
+                if (looksAuthFailure(message)) report(failure)
+                else state = state.copy(error = message)
+                return@launch
+            }
+            onFinish()
+            if (outcome.success) {
+                onSuccess(outcome)
+                state = state.copy(info = outcome.message.ifBlank { "Done." }, error = null)
+            } else {
+                state = state.copy(
+                    error = outcome.message.ifBlank { "The site rejected that request." },
+                )
+            }
+        }
+    }
+
+    // ---- torrent detail actions ----
+
+    fun toggleTorrentBookmark(id: String, add: Boolean) {
+        if (id.isBlank() || state.actionBusy.isNotBlank()) return
+        launchWrite(
+            onStart = { state = state.copy(actionBusy = "bookmark:$id") },
+            onFinish = { state = state.copy(actionBusy = "") },
+            call = { session.setTorrentBookmark(id, add) },
+        ) {
+            state = state.copy(
+                torrentDetail = state.torrentDetail?.takeIf { it.id == id }?.let { detail ->
+                    detail.copy(action = detail.action.copy(bookmarked = add))
+                },
+                bookmarks = null,
+            )
+        }
+    }
+
+    fun thankTorrent(id: String) {
+        val key = "thanks:$id"
+        if (id.isBlank() || state.actionBusy.isNotBlank() || key in state.actionDone) return
+        launchWrite(
+            onStart = { state = state.copy(actionBusy = key) },
+            onFinish = { state = state.copy(actionBusy = "") },
+            call = { session.thankTorrent(id) },
+        ) {
+            state = state.copy(
+                actionDone = state.actionDone + key,
+                torrentDetail = state.torrentDetail?.takeIf { it.id == id }?.let { detail ->
+                    detail.copy(action = detail.action.copy(canThank = false))
+                },
+            )
+        }
+    }
+
+    fun repTorrent(id: String) {
+        val key = "rep:$id"
+        if (id.isBlank() || state.actionBusy.isNotBlank() || key in state.actionDone) return
+        launchWrite(
+            onStart = { state = state.copy(actionBusy = key) },
+            onFinish = { state = state.copy(actionBusy = "") },
+            call = { session.repTorrent(id) },
+        ) {
+            state = state.copy(
+                actionDone = state.actionDone + key,
+                torrentDetail = state.torrentDetail?.takeIf { it.id == id }?.let { detail ->
+                    detail.copy(action = detail.action.copy(canRep = false))
+                },
+            )
+        }
+    }
+
+    fun giftTorrentSeedbonus(id: String, amount: Int) {
+        if (id.isBlank() || state.actionBusy.isNotBlank()) return
+        launchWrite(
+            onStart = { state = state.copy(actionBusy = "gift:$id") },
+            onFinish = { state = state.copy(actionBusy = "") },
+            call = { session.giftSeedbonus(id, amount) },
+        ) {
+            loadProfile(force = true)
+        }
+    }
+
+    fun reportTorrent(id: String, reason: String, dupeLink: String, comment: String) {
+        if (id.isBlank() || reason.isBlank() || state.actionBusy.isNotBlank()) return
+        launchWrite(
+            onStart = { state = state.copy(actionBusy = "report:$id") },
+            onFinish = { state = state.copy(actionBusy = "") },
+            call = { session.reportTorrent(id, reason, dupeLink, comment) },
+        )
+    }
+
+    fun sendReseed(id: String, bounty: String) {
+        val key = "reseed:$id"
+        if (id.isBlank() || state.actionBusy.isNotBlank() || key in state.actionDone) return
+        launchWrite(
+            onStart = { state = state.copy(actionBusy = key) },
+            onFinish = { state = state.copy(actionBusy = "") },
+            call = { session.sendReseedRequest(id, bounty) },
+        ) {
+            state = state.copy(
+                actionDone = state.actionDone + key,
+                torrentDetail = state.torrentDetail?.takeIf { it.id == id }?.let { detail ->
+                    detail.copy(action = detail.action.copy(canReseed = false))
+                },
+            )
+            loadProfile(force = true)
+        }
+    }
+
+    fun rateTorrentTitle(icId: String, rating: Int) {
+        val id = state.torrentDetailId
+        if (id.isBlank() || icId.isBlank() || state.actionBusy.isNotBlank()) return
+        if (rating < 10 || rating > 100) {
+            state = state.copy(error = "Choose a rating between 10 and 100.")
+            return
+        }
+        launchWrite(
+            onStart = { state = state.copy(actionBusy = "rate:$id") },
+            onFinish = { state = state.copy(actionBusy = "") },
+            call = { session.setSiteRating(icId, rating, Tbd.torrentDetailUrl(id)) },
+        )
+    }
+
+    // ---- torrent comments ----
+
+    fun postTorrentComment(text: String, tagQuoted: Boolean, taggedUsers: String) {
+        val id = state.torrentDetailId
+        if (id.isBlank() || text.isBlank() || state.commentPosting) return
+        val now = SystemClock.elapsedRealtime()
+        if (state.commentPostedAt > 0L && now - state.commentPostedAt < 60_000L) {
+            val wait = ((60_000L - (now - state.commentPostedAt)) / 1000L).coerceAtLeast(1L)
+            state = state.copy(error = "Please wait ${wait}s before posting another comment.")
+            return
+        }
+        launchWrite(
+            onStart = { state = state.copy(commentPosting = true) },
+            onFinish = { state = state.copy(commentPosting = false) },
+            call = { session.postTorrentComment(id, text, tagQuoted, taggedUsers) },
+        ) {
+            state = state.copy(
+                commentPostedAt = SystemClock.elapsedRealtime(),
+                commentVersion = state.commentVersion + 1,
+                bbPreview = null,
+            )
+            loadComments(id, page = 1, reset = true, force = true)
+        }
+    }
+
+    fun previewBbcode(text: String) {
+        if (text.isBlank() || state.bbPreviewLoading) return
+        state = state.copy(bbPreviewLoading = true, bbPreview = null, error = null)
+        viewModelScope.launch {
+            runCatching { previewHtmlToText(session.previewBbcode(text)) }
+                .onSuccess { state = state.copy(bbPreview = it, bbPreviewLoading = false) }
+                .onFailure { failure ->
+                    state = state.copy(bbPreviewLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun dismissBbPreview() {
+        state = state.copy(bbPreview = null, bbPreviewLoading = false)
+    }
+
+    // ---- requests ----
+
+    fun loadRequestFormOptions(force: Boolean = false) {
+        if (state.requestFormLoading) return
+        if (!force && state.requestForm != null) return
+        state = state.copy(requestFormLoading = true)
+        viewModelScope.launch {
+            runCatching { session.requestFormOptions() }
+                .onSuccess { options ->
+                    state = state.copy(requestForm = options, requestFormLoading = false)
+                }
+                .onFailure { failure ->
+                    state = state.copy(requestFormLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun createRequest(
+        name: String,
+        category: String,
+        details: String,
+        bounty: String,
+        expiry: String,
+    ) {
+        if (state.requestActionBusy || name.isBlank() || category.isBlank() || details.isBlank()) return
+        launchWrite(
+            onStart = { state = state.copy(requestActionBusy = true) },
+            onFinish = { state = state.copy(requestActionBusy = false) },
+            call = { session.createRequest(name, category, details, bounty, expiry) },
+        ) {
+            state = state.copy(
+                requestFormVersion = state.requestFormVersion + 1,
+                requestMineOnly = true,
+            )
+            if (state.overlay == Overlay.Requests) loadRequests(reset = true, keepContent = true)
+        }
+    }
+
+    fun requestAction(action: RequestAction, fillUrl: String = "", reason: String = "") {
+        val detail = state.requestDetail ?: return
+        if (state.requestActionBusy) return
+        val id = detail.id
+        if (action == RequestAction.FILL && fillUrl.isBlank()) {
+            state = state.copy(error = "Enter the torrent URL first.")
+            return
+        }
+        if ((action == RequestAction.DELETE || action == RequestAction.DISCARD ||
+                action == RequestAction.RESET) && reason.isBlank()
+        ) {
+            state = state.copy(error = "Enter a reason first.")
+            return
+        }
+        val module: String
+        val extra: List<Pair<String, String>>
+        val fallback: String
+        when (action) {
+            RequestAction.VOTE -> {
+                module = "voteForRequest"
+                extra = emptyList()
+                fallback = "Vote added."
+            }
+            RequestAction.FILL -> {
+                module = "fillRequest"
+                extra = listOf("request_fill_url" to fillUrl.trim())
+                fallback = "Request filled."
+            }
+            RequestAction.DELETE -> {
+                module = "deleteRequest"
+                extra = listOf("delete_reason" to reason.trim())
+                fallback = "Request deleted."
+            }
+            RequestAction.DISCARD -> {
+                module = "discardRequest"
+                extra = listOf("discard_reason" to reason.trim())
+                fallback = "Request discarded."
+            }
+            RequestAction.RESET -> {
+                module = "resetRequest"
+                extra = listOf("reset_reason" to reason.trim())
+                fallback = "Request reset."
+            }
+        }
+        val referer = Tbd.requestDetailUrl(id)
+        launchWrite(
+            onStart = { state = state.copy(requestActionBusy = true) },
+            onFinish = { state = state.copy(requestActionBusy = false) },
+            call = { session.requestPageAction(module, id, referer, extra, fallback) },
+        ) {
+            state = state.copy(
+                requestDetailVersion = state.requestDetailVersion + 1,
+                actionDone = if (action == RequestAction.VOTE) {
+                    state.actionDone + "reqvote:" + id
+                } else state.actionDone,
+            )
+            if (action == RequestAction.DELETE || action == RequestAction.DISCARD) {
+                val overlay = state.overlay
+                if (overlay is Overlay.RequestDetail && overlay.id == id) {
+                    state = state.copy(
+                        overlay = Overlay.Requests,
+                        requestDetail = null,
+                        requestDetailLoading = false,
+                    )
+                }
+                loadRequests(reset = true, keepContent = true)
+            } else {
+                openRequestDetail(id)
+            }
+        }
+    }
+
+    // ---- media rating & watchlists ----
+
+    private fun refreshMediaDetail(kind: Tbd.MediaKind, id: String) {
+        viewModelScope.launch {
+            runCatching { session.mediaDetail(kind, id) }.onSuccess { fresh ->
+                if (state.mediaDetailId == id) state = state.copy(mediaDetail = fresh)
+            }
+        }
+    }
+
+    fun rateMediaTitle(rating: Int) {
+        val detail = state.mediaDetail ?: return
+        val icId = detail.icId
+        if (icId.isBlank() || state.mediaBusy.isNotBlank()) return
+        if (rating < 10 || rating > 100) {
+            state = state.copy(error = "Choose a rating between 10 and 100.")
+            return
+        }
+        launchWrite(
+            onStart = { state = state.copy(mediaBusy = "media-rate:${detail.id}") },
+            onFinish = { state = state.copy(mediaBusy = "") },
+            call = {
+                session.setSiteRating(icId, rating, Tbd.mediaDetailUrl(detail.kind, detail.id))
+            },
+        ) {
+            state = state.copy(
+                mediaDetail = state.mediaDetail?.takeIf { it.id == detail.id }?.let { current ->
+                    current.copy(myRating = rating)
+                },
+            )
+        }
+    }
+
+    fun addMediaToWatchlist(icId: String, wlId: String, newName: String) {
+        val detail = state.mediaDetail ?: return
+        if (icId.isBlank() || state.mediaBusy.isNotBlank()) return
+        if (wlId.isBlank() && newName.isBlank()) {
+            state = state.copy(error = "Choose a watchlist or enter a new name.")
+            return
+        }
+        launchWrite(
+            onStart = { state = state.copy(mediaBusy = "media-wl:${detail.id}") },
+            onFinish = { state = state.copy(mediaBusy = "") },
+            call = {
+                session.addToWatchlist(
+                    icId = icId,
+                    wlId = wlId,
+                    newName = newName,
+                    kind = detail.kind,
+                    referer = Tbd.mediaDetailUrl(detail.kind, detail.id),
+                )
+            },
+        ) {
+            state = state.copy(watchlists = null)
+            refreshMediaDetail(detail.kind, detail.id)
+        }
+    }
+
+    fun createWatchlist(name: String, privacy: String) {
+        val kind = state.watchlistKind
+        if (name.isBlank() || state.watchlistCreating) return
+        launchWrite(
+            onStart = { state = state.copy(watchlistCreating = true) },
+            onFinish = { state = state.copy(watchlistCreating = false) },
+            call = { session.createWatchlist(name, kind, privacy) },
+        ) {
+            state = state.copy(watchlistVersion = state.watchlistVersion + 1)
+            if (state.watchlistsOpen) openWatchlists(kind, keepContent = true)
+        }
+    }
+
+    // ---- seedbonus shop & hit & run ----
+
+    fun redeemShopItem(item: SeedbonusShopItem) {
+        if (!item.redeemable || item.fields.isEmpty() || state.seedbonusBusy.isNotBlank()) return
+        launchWrite(
+            onStart = { state = state.copy(seedbonusBusy = item.name + "|" + item.cost) },
+            onFinish = { state = state.copy(seedbonusBusy = "") },
+            call = { session.redeemShopItem(item.fields) },
+        ) {
+            loadSeedbonus()
+            loadProfile(force = true)
+        }
+    }
+
+    fun zapHnr(item: HnrItem, coupon: Boolean) {
+        if (state.hnrBusy.isNotBlank()) return
+        if (!coupon && item.zapCost.isBlank()) {
+            state = state.copy(error = "The zap cost was not shown - open hnr.php in the browser.")
+            return
+        }
+        val key = item.torrentId + if (coupon) ":coupon" else ":sb"
+        launchWrite(
+            onStart = { state = state.copy(hnrBusy = key) },
+            onFinish = { state = state.copy(hnrBusy = "") },
+            call = { session.zapHnr(item.torrentId, coupon) },
+        ) {
+            state = state.copy(
+                hnr = state.hnr?.let { page ->
+                    page.copy(items = page.items.filterNot { it.torrentId == item.torrentId })
+                },
+            )
+            loadProfile(force = true)
+        }
+    }
+
+    // ---- forums ----
+
+    fun toggleForumTopicFlag(follow: Boolean) {
+        val topicId = state.forumTopicId
+        if (topicId.isBlank() || state.forumActionBusy.isNotBlank()) return
+        val task = if (follow) "followForumTopic" else "bookmarkForumTopic"
+        val key = (if (follow) "follow:" else "bookmark:") + topicId
+        launchWrite(
+            onStart = { state = state.copy(forumActionBusy = key) },
+            onFinish = { state = state.copy(forumActionBusy = "") },
+            call = { session.toggleForumTopicTask(topicId, task) },
+        ) {
+            state = state.copy(
+                forumTopic = state.forumTopic?.takeIf { it.id == topicId }?.let { topic ->
+                    topic.copy(
+                        extra = if (follow) topic.extra.copy(followed = !topic.extra.followed)
+                        else topic.extra.copy(bookmarked = !topic.extra.bookmarked),
+                    )
+                },
+                bookmarks = if (follow) state.bookmarks else null,
+            )
+        }
+    }
+
+    fun voteForumPost(postId: String) {
+        val topicId = state.forumTopicId
+        if (topicId.isBlank() || postId.isBlank() || state.forumActionBusy.isNotBlank()) return
+        val doneKey = "fvote:$topicId:$postId"
+        if (doneKey in state.actionDone) return
+        var newLikes = ""
+        launchWrite(
+            onStart = { state = state.copy(forumActionBusy = "vote:$postId") },
+            onFinish = { state = state.copy(forumActionBusy = "") },
+            call = {
+                val result = session.rateForumPost(topicId, postId)
+                newLikes = result.likes
+                result.outcome
+            },
+        ) {
+            state = state.copy(
+                actionDone = state.actionDone + doneKey,
+                forumTopic = state.forumTopic?.takeIf { it.id == topicId }?.let { topic ->
+                    topic.copy(
+                        posts = topic.posts.map { post ->
+                            if (post.id == postId) post.copy(likes = newLikes.ifBlank { post.likes })
+                            else post
+                        },
+                        extra = topic.extra.copy(votablePostIds = topic.extra.votablePostIds - postId),
+                    )
+                },
+            )
+        }
+    }
+
+    private fun refreshForumTopic(topicId: String) {
+        viewModelScope.launch {
+            runCatching { session.forumTopic(topicId) }.onSuccess { fresh ->
+                if (state.forumTopicId == topicId) state = state.copy(forumTopic = fresh)
+            }
+        }
+    }
+
+    fun postForumReply(text: String, tagQuoted: Boolean, followTopic: Boolean, taggedUsers: String) {
+        val topicId = state.forumTopicId
+        if (topicId.isBlank() || text.isBlank() || state.forumReplyPosting) return
+        launchWrite(
+            onStart = { state = state.copy(forumReplyPosting = true) },
+            onFinish = { state = state.copy(forumReplyPosting = false) },
+            call = { session.postForumReply(topicId, text, tagQuoted, followTopic, taggedUsers) },
+        ) {
+            state = state.copy(
+                forumReplyVersion = state.forumReplyVersion + 1,
+                bbPreview = null,
+            )
+            refreshForumTopic(topicId)
+        }
+    }
+
+    fun createForumTopic(forumId: String, name: String, body: String, notify: Boolean) {
+        if (forumId.isBlank() || name.isBlank() || body.isBlank() || state.forumReplyPosting) return
+        launchWrite(
+            onStart = { state = state.copy(forumReplyPosting = true) },
+            onFinish = { state = state.copy(forumReplyPosting = false) },
+            call = { session.createForumTopic(forumId, name, body, notify) },
+        ) {
+            state = state.copy(
+                forumReplyVersion = state.forumReplyVersion + 1,
+                bbPreview = null,
+            )
+            val boardId = state.forumId
+            if (boardId.isNotBlank()) {
+                viewModelScope.launch {
+                    runCatching { session.forumBoard(boardId) }.onSuccess { fresh ->
+                        if (state.forumId == boardId) state = state.copy(forumBoard = fresh)
+                    }
+                }
+            }
+        }
+    }
+
+    fun tagForumPost(postId: String, usernames: String) {
+        if (postId.isBlank() || usernames.isBlank() || state.forumActionBusy.isNotBlank()) return
+        launchWrite(
+            onStart = { state = state.copy(forumActionBusy = "tag:$postId") },
+            onFinish = { state = state.copy(forumActionBusy = "") },
+            call = { session.tagForumPost(postId, usernames) },
+        )
+    }
+
+    fun reportForumPost(postId: String, reason: String) {
+        val topicId = state.forumTopicId
+        if (topicId.isBlank() || postId.isBlank() || reason.isBlank() ||
+            state.forumActionBusy.isNotBlank()
+        ) return
+        launchWrite(
+            onStart = { state = state.copy(forumActionBusy = "freport:$postId") },
+            onFinish = { state = state.copy(forumActionBusy = "") },
+            call = { session.reportForumPost(topicId, postId, reason) },
+        )
+    }
+
+    // ---- mailbox ----
+
+    fun openMailbox() {
+        state = state.copy(
+            overlay = Overlay.Mailbox,
+            mailboxQuery = "",
+            pmCheck = null,
+            mailboxLoaded = false,
+            error = null,
+        )
+        loadMailbox(force = true)
+    }
+
+    fun setMailboxQuery(query: String) {
+        state = state.copy(mailboxQuery = query)
+    }
+
+    fun searchMailbox() {
+        loadMailbox(force = true)
+    }
+
+    fun loadMailbox(force: Boolean = false) {
+        if (state.mailboxLoading) return
+        if (!force && state.mailboxLoaded) return
+        val query = state.mailboxQuery
+        state = state.copy(mailboxLoading = true, error = null)
+        viewModelScope.launch {
+            runCatching { session.mailbox(query) }
+                .onSuccess { threads ->
+                    state = state.copy(
+                        mailboxThreads = threads,
+                        mailboxLoading = false,
+                        mailboxLoaded = true,
+                    )
+                }
+                .onFailure { failure ->
+                    state = state.copy(mailboxLoading = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun sendMail(to: String, subject: String, msg: String) {
+        if (to.isBlank() || subject.isBlank() || msg.isBlank() || state.mailSending) return
+        launchWrite(
+            onStart = { state = state.copy(mailSending = true) },
+            onFinish = { state = state.copy(mailSending = false) },
+            call = { session.sendMail(to, subject, msg) },
+        ) {
+            state = state.copy(mailVersion = state.mailVersion + 1, pmCheck = null)
+            loadMailbox(force = true)
+        }
+    }
+
+    fun replyMail(threadId: String, msg: String) {
+        if (threadId.isBlank() || msg.isBlank() || state.mailSending) return
+        launchWrite(
+            onStart = { state = state.copy(mailSending = true) },
+            onFinish = { state = state.copy(mailSending = false) },
+            call = { session.replyMail(threadId, msg) },
+        ) {
+            state = state.copy(mailVersion = state.mailVersion + 1)
+            loadMailbox(force = true)
+        }
+    }
+
+    fun deleteMailThread(threadId: String) {
+        if (threadId.isBlank() || state.mailSending) return
+        launchWrite(
+            onStart = { state = state.copy(mailSending = true) },
+            onFinish = { state = state.copy(mailSending = false) },
+            call = { session.deleteMailThread(threadId) },
+        ) {
+            state = state.copy(
+                mailboxThreads = state.mailboxThreads.filterNot { it.id == threadId },
+                mailVersion = state.mailVersion + 1,
+            )
+        }
+    }
+
+    fun checkPmReceiver(username: String) {
+        if (username.isBlank() || state.pmChecking) return
+        state = state.copy(pmChecking = true, pmCheck = null)
+        viewModelScope.launch {
+            runCatching { session.validatePmReceiver(username) }
+                .onSuccess { state = state.copy(pmCheck = it, pmChecking = false) }
+                .onFailure { failure ->
+                    state = state.copy(pmChecking = false)
+                    report(failure)
+                }
+        }
+    }
+
+    fun clearPmCheck() {
+        state = state.copy(pmCheck = null)
     }
 
     // ---------------------------------------------------------------- settings & updates
