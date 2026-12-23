@@ -3,6 +3,7 @@ package com.torrentbd.app
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.SystemClock
@@ -42,6 +43,7 @@ sealed interface Overlay {
     data object UserClasses : Overlay
     data object Teams : Overlay
     data object Mailbox : Overlay
+    data object MyDownloads : Overlay
 }
 
 /** Choices offered by the request detail screen in 0.12.0. */
@@ -278,6 +280,24 @@ data class UiState(
     val dataSaver: Boolean = false,
     val updateInfo: UpdateInfo? = null,
     val updateChecking: Boolean = false,
+
+    // ---- 0.13.0 platform / polish ----
+    val torrentDetailOffline: Boolean = false,
+    val bookmarksOffline: Boolean = false,
+    val watchlistsOffline: Boolean = false,
+    val referenceOffline: Boolean = false,
+    val referenceArticleOffline: Boolean = false,
+    val localDownloads: List<LocalDownload> = emptyList(),
+    val cacheSize: Long = 0L,
+    val backgroundChecks: Boolean = true,
+    val notificationPermissionRequest: Boolean = false,
+    val dynamicColor: Boolean = true,
+    val amoledDark: Boolean = false,
+    val startTab: Int = 0,
+    val language: AppLanguage = AppLanguage.SYSTEM,
+    val appLockEnabled: Boolean = false,
+    val appLocked: Boolean = false,
+    val appLockError: String? = null,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -300,8 +320,17 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var filmographyToken = 0
     private var searchJob: Job? = null
     private var searchToken = 0
+    private var pendingDeepLink: DeepDestination? = null
+
+    private fun computeCacheSize(): Long {
+        val refBytes = prefs.all.entries
+            .filter { it.key.startsWith("ref_cache_") }
+            .sumOf { ((it.value as? String)?.length ?: 0).toLong() }
+        return OfflineCache.size(getApplication()) + refBytes
+    }
 
     init {
+        val lockEnabled = prefs.getBoolean("app_lock", false)
         state = state.copy(
             themeMode = runCatching {
                 ThemeMode.valueOf(
@@ -317,6 +346,22 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .take(12),
             dataSaver = prefs.getBoolean("data_saver", false),
             recentItems = readRecentItems(),
+            localDownloads = AppDownloads.load(app),
+            cacheSize = computeCacheSize(),
+            backgroundChecks = prefs.getBoolean("background_checks", true),
+            dynamicColor = prefs.getBoolean("dynamic_color", true),
+            amoledDark = prefs.getBoolean("amoled_dark", false),
+            startTab = prefs.getInt("start_tab", 0).coerceIn(0, 4),
+            language = AppLanguage.entries.firstOrNull {
+                it.code == prefs.getString("language", "").orEmpty()
+            } ?: AppLanguage.SYSTEM,
+            searchScope = runCatching {
+                Tbd.SearchScope.valueOf(
+                    prefs.getString("default_search_scope", Tbd.SearchScope.TORRENTS.name).orEmpty(),
+                )
+            }.getOrDefault(Tbd.SearchScope.TORRENTS),
+            appLockEnabled = lockEnabled,
+            appLocked = lockEnabled,
         )
         if (session.hasSession()) {
             viewModelScope.launch {
@@ -382,6 +427,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onWebSignedIn() = verifyLogin(manual = true)
 
     private fun enterApp() {
+        val start = state.startTab.coerceIn(0, 4)
         state = state.copy(
             verifying = false,
             showAuth = false,
@@ -390,13 +436,124 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             authMessage = null,
             error = null,
             info = null,
-            tab = 0,
+            tab = start,
+            appLocked = state.appLockEnabled,
         )
         loadExclusives()
         loadHomeTorrents(reset = true)
+        if (start == 3) loadForums()
+        if (start == 2) search(reset = true)
         loadProfile()
         refreshUnreadCount()
         maybeCheckUpdate()
+        if (state.backgroundChecks) {
+            BackgroundRefresh.schedule(getApplication())
+            BackgroundRefresh.syncNow(getApplication())
+        }
+        pendingDeepLink?.let { destination ->
+            pendingDeepLink = null
+            openDeepDestination(destination)
+        }
+    }
+
+    // ---------------------------------------------------------------- deep links & app lock
+
+    /** Called with the launch intent and every new intent while the activity is alive. */
+    fun handleShareIntent(intent: Intent?) {
+        val destination = DeepLinks.parseIntent(intent) ?: return
+        if (!state.signedIn || state.showAuth) {
+            pendingDeepLink = destination
+        } else {
+            openDeepDestination(destination)
+        }
+    }
+
+    fun handleDeepLink(uri: android.net.Uri?) {
+        val destination = DeepLinks.parseUri(uri) ?: return
+        if (!state.signedIn || state.showAuth) pendingDeepLink = destination
+        else openDeepDestination(destination)
+    }
+
+    private fun openDeepDestination(destination: DeepDestination) {
+        // A link, shortcut or notification opens a fresh destination over the tab;
+        // close whatever detail/overlay was already on screen first.
+        state = state.copy(
+            showProfile = false,
+            viewingUserId = "",
+            viewedProfile = null,
+            viewedProfileLoading = false,
+            viewedFromProfile = false,
+            torrentDetail = null,
+            torrentDetailId = "",
+            torrentDetailLoading = false,
+            torrentDetailOffline = false,
+            forumTopicId = "",
+            forumTopic = null,
+            forumTopicLoading = false,
+            forumId = "",
+            forumBoard = null,
+            forumBoardLoading = false,
+            mediaDetail = null,
+            mediaDetailId = "",
+            mediaDetailLoading = false,
+            filmographyOpen = false,
+            filmographyActive = false,
+            watchlistsOpen = false,
+            featuredOpen = false,
+            overlay = null,
+            error = null,
+        )
+        when (destination) {
+            is DeepDestination.Torrent -> {
+                state = state.copy(tab = 1, overlay = null, showProfile = false)
+                openTorrent(destination.id)
+            }
+            is DeepDestination.ForumTopic -> {
+                state = state.copy(tab = 3, overlay = null, showProfile = false)
+                openForumTopic(destination.id, "")
+            }
+            is DeepDestination.Media -> {
+                state = state.copy(tab = 1, overlay = null, showProfile = false)
+                openMediaDetail(destination.kind, destination.id)
+            }
+            is DeepDestination.Search -> {
+                state = state.copy(
+                    tab = 2,
+                    query = destination.query,
+                    showProfile = false,
+                    overlay = null,
+                )
+                search(reset = true)
+            }
+            DeepDestination.SearchTab -> {
+                state = state.copy(showProfile = false, overlay = null)
+                selectTab(2)
+            }
+            DeepDestination.Bookmarks -> openBookmarks()
+            DeepDestination.Hnr -> openHnr()
+            DeepDestination.Mailbox -> openMailbox()
+            DeepDestination.Seedbonus -> openSeedbonus()
+            DeepDestination.Notifications -> openNotifications()
+            DeepDestination.MyDownloads -> openMyDownloads()
+        }
+    }
+
+    fun lockIfNeeded() {
+        if (state.signedIn && state.appLockEnabled && !state.showAuth) {
+            state = state.copy(appLocked = true, appLockError = null)
+        }
+    }
+
+    fun lockApp() {
+        if (state.appLockEnabled) state = state.copy(appLocked = true, appLockError = null)
+    }
+
+    fun unlockApp() {
+        state = state.copy(appLocked = false, appLockError = null)
+    }
+
+    fun setAppLockError(message: String?) {
+        state = state.copy(appLockError = message)
     }
 
     fun openAuth() {
@@ -409,8 +566,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun signOut() {
         viewModelScope.launch {
+            BackgroundRefresh.cancel(getApplication())
+            BackgroundRefresh.reset(getApplication())
+            pendingDeepLink = null
             session.signOut()
-            state = UiState(checking = false, showAuth = true)
+            val old = state
+            state = UiState(
+                checking = false,
+                showAuth = true,
+                themeMode = old.themeMode,
+                fontScale = old.fontScale,
+                dataSaver = old.dataSaver,
+                backgroundChecks = old.backgroundChecks,
+                dynamicColor = old.dynamicColor,
+                amoledDark = old.amoledDark,
+                startTab = old.startTab,
+                language = old.language,
+                searchScope = old.searchScope,
+                appLockEnabled = old.appLockEnabled,
+                localDownloads = old.localDownloads,
+                cacheSize = old.cacheSize,
+            )
         }
     }
 
@@ -772,16 +948,25 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             watchlistKind = kind,
             watchlists = if (keepContent && kind == state.watchlistKind) state.watchlists else null,
             watchlistsLoading = true,
+            watchlistsOffline = false,
             error = null,
         )
         viewModelScope.launch {
             runCatching { session.watchlists(kind) }
-                .onSuccess { lists ->
+                .onSuccess { result ->
                     if (kind != state.watchlistKind || !state.watchlistsOpen) {
                         state = state.copy(watchlistsLoading = false)
                         return@onSuccess
                     }
-                    state = state.copy(watchlists = lists, watchlistsLoading = false)
+                    state = state.copy(
+                        watchlists = result.value,
+                        watchlistsLoading = false,
+                        watchlistsOffline = result.offline,
+                        cacheSize = computeCacheSize(),
+                        error = if (result.offline) {
+                            "Offline copy — could not reach TorrentBD. Pull down to refresh."
+                        } else null,
+                    )
                 }
                 .onFailure { failure ->
                     state = state.copy(watchlistsLoading = false)
@@ -855,6 +1040,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             torrentDetail = null,
             torrentDetailId = id,
             torrentDetailLoading = true,
+            torrentDetailOffline = false,
             comments = emptyList(),
             commentsPage = 1,
             commentsHasNext = false,
@@ -866,9 +1052,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         )
         viewModelScope.launch {
             runCatching { session.torrentDetail(id) }
-                .onSuccess { detail ->
+                .onSuccess { result ->
                     if (state.torrentDetailId != id) return@onSuccess
-                    state = state.copy(torrentDetail = detail, torrentDetailLoading = false)
+                    val detail = result.value
+                    state = state.copy(
+                        torrentDetail = detail,
+                        torrentDetailLoading = false,
+                        torrentDetailOffline = result.offline,
+                        cacheSize = computeCacheSize(),
+                        error = if (result.offline) {
+                            "Offline copy — comments and actions need a connection. Pull down to refresh."
+                        } else null,
+                    )
                     rememberRecent(
                         RecentItem(
                             kind = RecentKind.TORRENT,
@@ -878,7 +1073,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             url = Tbd.torrentDetailUrl(id),
                         ),
                     )
-                    loadComments(id, page = 1, reset = true)
+                    if (!result.offline) loadComments(id, page = 1, reset = true)
                 }
                 .onFailure { failure ->
                     if (state.torrentDetailId != id) return@onFailure
@@ -893,11 +1088,43 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (id.isNotBlank() && !state.torrentDetailLoading) openTorrent(id)
     }
 
+    /** Pull-to-refresh on a detail page: keeps the current copy visible while reloading. */
+    fun refreshTorrent() {
+        val id = state.torrentDetailId
+        if (id.isBlank() || state.torrentDetailLoading) return
+        state = state.copy(torrentDetailLoading = true, error = null)
+        viewModelScope.launch {
+            runCatching { session.torrentDetail(id) }
+                .onSuccess { result ->
+                    if (state.torrentDetailId != id) return@onSuccess
+                    val detail = result.value
+                    state = state.copy(
+                        torrentDetail = detail,
+                        torrentDetailLoading = false,
+                        torrentDetailOffline = result.offline,
+                        cacheSize = computeCacheSize(),
+                        error = if (result.offline) {
+                            "Still offline — showing the saved copy. Pull down to try again."
+                        } else null,
+                    )
+                    if (!result.offline) loadComments(id, page = 1, reset = true, force = true)
+                }
+                .onFailure { failure ->
+                    if (state.torrentDetailId != id) return@onFailure
+                    state = state.copy(torrentDetailLoading = false)
+                    if (state.torrentDetail != null) {
+                        state = state.copy(error = "Could not refresh (${failure.message ?: "offline"}).")
+                    } else report(failure)
+                }
+        }
+    }
+
     fun closeTorrent() {
         state = state.copy(
             torrentDetail = null,
             torrentDetailId = "",
             torrentDetailLoading = false,
+            torrentDetailOffline = false,
             comments = emptyList(),
             commentsPage = 1,
             commentsHasNext = false,
@@ -1307,11 +1534,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (state.busy) return
         state = state.copy(busy = true, downloadingId = id, error = null, info = null)
         viewModelScope.launch {
-            runCatching { session.download(id, title) }
+            runCatching {
+                val (name, bytes) = session.downloadPayload(id, title)
+                AppDownloads.save(getApplication(), id, title, name, bytes)
+            }
                 .onSuccess { saved ->
                     state = state.copy(
                         busy = false,
                         downloadingId = "",
+                        localDownloads = AppDownloads.load(getApplication()),
                         info = "Saved to ${saved.location}",
                     )
                 }
@@ -1323,6 +1554,51 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
         }
+    }
+
+    fun openMyDownloads() {
+        state = state.copy(
+            overlay = Overlay.MyDownloads,
+            localDownloads = AppDownloads.load(getApplication()),
+            cacheSize = computeCacheSize(),
+            error = null,
+        )
+    }
+
+    fun refreshLocalDownloads() {
+        state = state.copy(
+            localDownloads = AppDownloads.load(getApplication()),
+            cacheSize = computeCacheSize(),
+        )
+    }
+
+    /** Opens a saved torrent's detail page from My downloads, leaving the overlay. */
+    fun openLocalDownloadDetail(id: String) {
+        state = state.copy(tab = 1, overlay = null, showProfile = false, error = null)
+        openTorrent(id)
+    }
+
+    fun removeLocalDownload(id: String) {
+        AppDownloads.remove(getApplication(), id)
+        state = state.copy(
+            localDownloads = AppDownloads.load(getApplication()),
+            info = "Removed from My downloads. The saved file stays in Download/TBDdroid.",
+        )
+    }
+
+    fun refreshCacheSize() {
+        state = state.copy(cacheSize = computeCacheSize())
+    }
+
+    fun clearCache() {
+        OfflineCache.clear(getApplication())
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("ref_cache_") }.forEach { editor.remove(it) }
+        editor.apply()
+        state = state.copy(
+            cacheSize = computeCacheSize(),
+            info = "Cached torrents, bookmarks, watchlists and reference pages cleared.",
+        )
     }
 
     fun dismissMessage() {
@@ -1347,8 +1623,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         state = state.copy(bookmarksLoading = true)
         viewModelScope.launch {
             runCatching { session.bookmarks() }
-                .onSuccess { page ->
-                    state = state.copy(bookmarks = page, bookmarksLoading = false)
+                .onSuccess { result ->
+                    state = state.copy(
+                        bookmarks = result.value,
+                        bookmarksLoading = false,
+                        bookmarksOffline = result.offline,
+                        cacheSize = computeCacheSize(),
+                        error = if (result.offline) {
+                            "Offline copy — could not reach TorrentBD. Pull down to refresh."
+                        } else null,
+                    )
                 }
                 .onFailure { failure ->
                     state = state.copy(bookmarksLoading = false)
@@ -1538,6 +1822,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             items
                         } else state.notifications,
                     )
+                    BackgroundRefresh.baseline(getApplication(), unread)
                 }
         }
     }
@@ -1844,6 +2129,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             referenceQuery = "",
             referenceDoc = readCachedReference(kind),
             referenceLoading = false,
+            referenceOffline = false,
             error = null,
         )
         loadReference(kind)
@@ -1865,7 +2151,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 .onSuccess { doc ->
                     cacheReference(kind, doc)
                     if (state.overlay == Overlay.Reference(kind)) {
-                        state = state.copy(referenceDoc = doc, referenceLoading = false)
+                        state = state.copy(
+                            referenceDoc = doc,
+                            referenceLoading = false,
+                            referenceOffline = false,
+                            cacheSize = computeCacheSize(),
+                        )
                     } else {
                         state = state.copy(referenceLoading = false)
                     }
@@ -1877,10 +2168,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             state.copy(
                                 referenceDoc = cached,
                                 referenceLoading = false,
+                                referenceOffline = true,
                                 error = "Showing saved copy — could not refresh (${failure.message ?: "offline"}).",
                             )
                         } else {
-                            state.copy(referenceLoading = false)
+                            state.copy(referenceLoading = false, referenceOffline = false)
                         }
                     } else {
                         state = state.copy(referenceLoading = false)
@@ -1900,6 +2192,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             overlay = Overlay.ReferenceArticle(kind, url, title),
             error = null,
             referenceArticleLoading = false,
+            referenceArticleOffline = false,
             referenceArticle = null,
         )
         if (url.isBlank()) {
@@ -1918,7 +2211,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun loadReferenceArticle(kind: Tbd.ReferenceKind, url: String, title: String) {
         val cached = readCachedReferenceArticle(url, title)
-        state = state.copy(referenceArticle = cached, referenceArticleLoading = true, error = null)
+        state = state.copy(
+            referenceArticle = cached,
+            referenceArticleLoading = true,
+            referenceArticleOffline = false,
+            error = null,
+        )
         viewModelScope.launch {
             runCatching { session.referenceArticle(url, title) }
                 .onSuccess { (resolvedTitle, body) ->
@@ -1932,6 +2230,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 url = url,
                             ),
                             referenceArticleLoading = false,
+                            referenceArticleOffline = false,
+                            cacheSize = computeCacheSize(),
                         )
                     }
                 }
@@ -1941,10 +2241,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                             state.copy(
                                 referenceArticle = cached,
                                 referenceArticleLoading = false,
+                                referenceArticleOffline = true,
                                 error = "Showing saved copy — could not refresh (${failure.message ?: "offline"}).",
                             )
                         } else {
-                            state.copy(referenceArticleLoading = false)
+                            state.copy(referenceArticleLoading = false, referenceArticleOffline = false)
                         }
                     }
                     if (cached == null) report(failure)
@@ -2716,14 +3017,139 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("data_saver", enabled).apply()
     }
 
+    fun setDynamicColor(enabled: Boolean) {
+        if (state.dynamicColor == enabled) return
+        state = state.copy(dynamicColor = enabled)
+        prefs.edit().putBoolean("dynamic_color", enabled).apply()
+    }
+
+    fun setAmoledDark(enabled: Boolean) {
+        if (state.amoledDark == enabled) return
+        state = state.copy(amoledDark = enabled)
+        prefs.edit().putBoolean("amoled_dark", enabled).apply()
+    }
+
+    fun setStartTab(index: Int) {
+        val clamped = index.coerceIn(0, 4)
+        if (state.startTab == clamped) return
+        state = state.copy(startTab = clamped)
+        prefs.edit().putInt("start_tab", clamped).apply()
+    }
+
+    fun setDefaultSearchScope(scope: Tbd.SearchScope) {
+        if (state.searchScope == scope) return
+        state = state.copy(searchScope = scope, searchFilters = SearchFilters())
+        prefs.edit().putString("default_search_scope", scope.name).apply()
+    }
+
+    fun setLanguage(language: AppLanguage) {
+        if (state.language == language) return
+        state = state.copy(language = language)
+        prefs.edit().putString("language", language.code).apply()
+    }
+
+    fun setAppLockEnabled(enabled: Boolean) {
+        if (enabled) {
+            if (!AppLock.available(getApplication())) {
+                state = state.copy(
+                    appLockEnabled = false,
+                    error = "Set up a fingerprint, face or screen lock in Android settings first.",
+                )
+                return
+            }
+            prefs.edit().putBoolean("app_lock", true).apply()
+            state = state.copy(
+                appLockEnabled = true,
+                appLocked = true,
+                appLockError = null,
+                error = null,
+            )
+        } else {
+            prefs.edit().putBoolean("app_lock", false).apply()
+            state = state.copy(
+                appLockEnabled = false,
+                appLocked = false,
+                appLockError = null,
+            )
+        }
+    }
+
+    fun setBackgroundChecks(enabled: Boolean) {
+        if (!enabled) {
+            prefs.edit().putBoolean(BackgroundRefresh.KEY_ENABLED, false).apply()
+            BackgroundRefresh.cancel(getApplication())
+            state = state.copy(backgroundChecks = false, notificationPermissionRequest = false)
+            return
+        }
+        if (state.backgroundChecks) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                getApplication(),
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            state = state.copy(
+                notificationPermissionRequest = true,
+                info = "Allow notifications so new site alerts can reach you.",
+            )
+            return
+        }
+        enableBackgroundChecks()
+    }
+
+    private fun enableBackgroundChecks() {
+        prefs.edit().putBoolean(BackgroundRefresh.KEY_ENABLED, true).apply()
+        state = state.copy(backgroundChecks = true, notificationPermissionRequest = false)
+        if (state.signedIn) {
+            BackgroundRefresh.schedule(getApplication())
+            BackgroundRefresh.syncNow(getApplication())
+        }
+    }
+
+    fun consumeNotificationPermissionRequest() {
+        state = state.copy(notificationPermissionRequest = false)
+    }
+
+    fun onNotificationPermissionResult(granted: Boolean) {
+        state = state.copy(notificationPermissionRequest = false)
+        if (granted) {
+            enableBackgroundChecks()
+        } else {
+            prefs.edit().putBoolean(BackgroundRefresh.KEY_ENABLED, false).apply()
+            BackgroundRefresh.cancel(getApplication())
+            state = state.copy(
+                backgroundChecks = false,
+                error = "Notification permission was denied, so background checks stay off.",
+            )
+        }
+    }
+
+    private var backgroundedAt = 0L
+
+    fun onAppBackgrounded() {
+        if (state.signedIn && state.appLockEnabled && !state.showAuth) {
+            backgroundedAt = SystemClock.elapsedRealtime()
+        }
+    }
+
+    fun onAppForegrounded() {
+        val since = backgroundedAt
+        backgroundedAt = 0L
+        if (since > 0L && SystemClock.elapsedRealtime() - since >= 60_000L) {
+            lockIfNeeded()
+        }
+    }
+
     fun clearLocalData() {
+        OfflineCache.clear(getApplication())
         val editor = prefs.edit()
         editor.remove("recent_items")
         prefs.all.keys.filter { it.startsWith("ref_cache_") }.forEach { editor.remove(it) }
         editor.apply()
         state = state.copy(
             recentItems = emptyList(),
-            info = "Local data cleared: recently viewed and cached reference pages.",
+            cacheSize = computeCacheSize(),
+            info = "Local data cleared: recently viewed, cached pages and cached reference pages.",
         )
     }
 
@@ -2798,6 +3224,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             if (stillSignedIn) {
                 state = state.copy(error = message)
             } else {
+                BackgroundRefresh.cancel(getApplication())
+                BackgroundRefresh.reset(getApplication())
                 state = state.copy(
                     signedIn = false,
                     showAuth = true,

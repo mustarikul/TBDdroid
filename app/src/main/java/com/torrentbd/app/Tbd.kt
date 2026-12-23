@@ -370,7 +370,7 @@ object Tbd {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
                 put(MediaStore.MediaColumns.MIME_TYPE, "application/x-bittorrent")
-                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/TBDdroid")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
@@ -385,12 +385,15 @@ object Tbd {
                 runCatching { resolver.delete(uri, null, null) }
                 throw failure
             }
-            return SavedTorrent(name, uri, "Downloads/$name")
+            return SavedTorrent(name, uri, "Download/TBDdroid/$name")
         }
 
         @Suppress("DEPRECATION")
-        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        if (!dir.exists() && !dir.mkdirs()) throw IOException("Could not create the Downloads folder")
+        val dir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "TBDdroid",
+        )
+        if (!dir.exists() && !dir.mkdirs()) throw IOException("Could not create the Download/TBDdroid folder")
         var file = File(dir, name)
         var index = 1
         while (file.exists()) {
@@ -400,7 +403,7 @@ object Tbd {
             index++
         }
         file.writeBytes(bytes)
-        return SavedTorrent(file.name, Uri.fromFile(file), "Downloads/${file.name}")
+        return SavedTorrent(file.name, Uri.fromFile(file), "Download/TBDdroid/${file.name}")
     }
 
     fun looksLikeTorrent(bytes: ByteArray): Boolean {

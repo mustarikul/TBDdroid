@@ -89,21 +89,95 @@ class TbdSession(context: Context) {
         return TbdParser.parseMediaList(html, kind, page)
     }
 
-    suspend fun watchlists(kind: Tbd.MediaKind): List<Watchlist> {
-        val html = getHtml(Tbd.watchlistsUrl(kind))
-        val summaries = ParticipateParser.parseWatchlistSummaries(html)
-        if (summaries.isEmpty()) return TbdParser.parseWatchlists(html, kind)
-        return summaries.map { (id, name) ->
-            val page = runCatching {
-                getHtml(Tbd.BASE + "/watchlists.php?module=show&id=" + id)
-            }.getOrNull()
-            Watchlist(
-                name = name,
-                items = page?.let { ParticipateParser.parseWatchlistItems(it, kind) }.orEmpty(),
-                id = id,
-            )
+    suspend fun watchlists(kind: Tbd.MediaKind): CachedResult<List<Watchlist>> {
+        val key = "watchlists:${kind.name}"
+        return try {
+            val html = getHtml(Tbd.watchlistsUrl(kind))
+            val summaries = ParticipateParser.parseWatchlistSummaries(html)
+            val lists = if (summaries.isEmpty()) {
+                TbdParser.parseWatchlists(html, kind)
+            } else {
+                summaries.map { (id, name) ->
+                    val page = runCatching {
+                        getHtml(Tbd.BASE + "/watchlists.php?module=show&id=" + id)
+                    }.getOrNull()
+                    Watchlist(
+                        name = name,
+                        items = page?.let { ParticipateParser.parseWatchlistItems(it, kind) }.orEmpty(),
+                        id = id,
+                    )
+                }
+            }
+            OfflineCache.put(appContext, key, watchlistsToJson(lists))
+            CachedResult(lists, offline = false)
+        } catch (failure: Throwable) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            val cached = OfflineCache.get(appContext, key)?.let { watchlistsFromJson(it) }
+            if (cached != null) CachedResult(cached, offline = true) else throw failure
         }
     }
+
+    private fun watchlistsToJson(lists: List<Watchlist>): String {
+        val array = org.json.JSONArray()
+        lists.forEach { list ->
+            val items = org.json.JSONArray()
+            list.items.forEach { item ->
+                items.put(
+                    org.json.JSONObject().apply {
+                        put("id", item.id)
+                        put("kind", item.kind.name)
+                        put("title", item.title)
+                        put("year", item.year)
+                        put("posterUrl", item.posterUrl)
+                        put("genres", item.genres)
+                        put("language", item.language)
+                        put("rating", item.rating)
+                        put("stars", item.stars)
+                        put("plot", item.plot)
+                    },
+                )
+            }
+            array.put(
+                org.json.JSONObject().apply {
+                    put("id", list.id)
+                    put("name", list.name)
+                    put("items", items)
+                },
+            )
+        }
+        return array.toString()
+    }
+
+    private fun watchlistsFromJson(raw: String): List<Watchlist>? = runCatching {
+        val array = org.json.JSONArray(raw)
+        val lists = (0 until array.length()).mapNotNull { index ->
+            val obj = array.optJSONObject(index) ?: return@mapNotNull null
+            val itemsArray = obj.optJSONArray("items") ?: org.json.JSONArray()
+            val items = (0 until itemsArray.length()).mapNotNull { itemIndex ->
+                val item = itemsArray.optJSONObject(itemIndex) ?: return@mapNotNull null
+                val kind = runCatching { Tbd.MediaKind.valueOf(item.optString("kind")) }
+                    .getOrDefault(Tbd.MediaKind.MOVIE)
+                MediaItem(
+                    id = item.optString("id"),
+                    kind = kind,
+                    title = item.optString("title"),
+                    year = item.optString("year"),
+                    posterUrl = item.optString("posterUrl"),
+                    genres = item.optString("genres"),
+                    language = item.optString("language"),
+                    rating = item.optString("rating"),
+                    stars = item.optString("stars"),
+                    plot = item.optString("plot"),
+                )
+            }
+            Watchlist(
+                name = obj.optString("name"),
+                items = items,
+                id = obj.optString("id"),
+            )
+        }
+        if (lists.isEmpty() && array.length() > 0) null else lists
+    }.getOrNull()
 
     suspend fun featured(previous: Boolean): List<FeaturedTorrent> {
         val html = getHtml(Tbd.featuredUrl(previous))
@@ -115,14 +189,38 @@ class TbdSession(context: Context) {
         return TbdParser.parseMediaDetail(html, kind, id)
     }
 
-    suspend fun torrentDetail(id: String): TorrentDetail {
-        val pageUrl = Tbd.torrentDetailUrl(id)
-        val html = getHtml(pageUrl)
-        // The description (MediaInfo, screenshots) is injected by ajloaddescr.php after load.
-        val description = runCatching {
-            postForm(Tbd.AJAX_DESCRIPTION, listOf("i" to id), pageUrl)
-        }.getOrDefault("")
-        return TbdParser.parseTorrentDetail(html, id, description)
+    suspend fun torrentDetail(id: String): CachedResult<TorrentDetail> {
+        val key = "torrent:$id"
+        return try {
+            val pageUrl = Tbd.torrentDetailUrl(id)
+            val html = getHtml(pageUrl)
+            // The description (MediaInfo, screenshots) is injected by ajloaddescr.php after load.
+            val description = runCatching {
+                postForm(Tbd.AJAX_DESCRIPTION, listOf("i" to id), pageUrl)
+            }.getOrDefault("")
+            val detail = TbdParser.parseTorrentDetail(html, id, description)
+            runCatching {
+                OfflineCache.put(
+                    appContext,
+                    key,
+                    org.json.JSONObject().apply {
+                        put("html", html)
+                        put("description", description)
+                    }.toString(),
+                )
+            }
+            CachedResult(detail, offline = false)
+        } catch (failure: Throwable) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            val cached = runCatching {
+                val raw = OfflineCache.get(appContext, key) ?: return@runCatching null
+                val json = org.json.JSONObject(raw)
+                val html = json.optString("html")
+                if (html.isBlank()) return@runCatching null
+                TbdParser.parseTorrentDetail(html, id, json.optString("description"))
+            }.getOrNull()
+            if (cached != null) CachedResult(cached, offline = true) else throw failure
+        }
     }
 
     suspend fun exclusives(): List<Exclusive> {
@@ -253,34 +351,41 @@ class TbdSession(context: Context) {
     // ---------------------------------------------------------------- download
 
     /** Fetches the .torrent file only. Never touches swarm traffic. */
-    suspend fun download(id: String, title: String): SavedTorrent = withContext(Dispatchers.IO) {
-        val request = Request.Builder()
-            .url(Tbd.downloadUrl(id))
-            .header("Referer", Tbd.torrentDetailUrl(id))
-            .build()
+    suspend fun downloadPayload(id: String, title: String): Pair<String, ByteArray> =
+        withContext(Dispatchers.IO) {
+            val request = Request.Builder()
+                .url(Tbd.downloadUrl(id))
+                .header("Referer", Tbd.torrentDetailUrl(id))
+                .build()
 
-        client.newCall(request).execute().use { response ->
-            val raw = response.body?.bytes() ?: throw IOException("Empty response")
-            if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+            client.newCall(request).execute().use { response ->
+                val raw = response.body?.bytes() ?: throw IOException("Empty response")
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
 
-            val bytes = if (raw.size > 2 && raw[0] == 0x1f.toByte() && raw[1] == 0x8b.toByte()) {
-                GZIPInputStream(raw.inputStream()).use { it.readBytes() }
-            } else {
-                raw
+                val bytes = if (raw.size > 2 && raw[0] == 0x1f.toByte() && raw[1] == 0x8b.toByte()) {
+                    GZIPInputStream(raw.inputStream()).use { it.readBytes() }
+                } else {
+                    raw
+                }
+
+                if (!Tbd.looksLikeTorrent(bytes)) {
+                    throw IOException("Server did not return a torrent file (session expired?)")
+                }
+
+                val suggested = response.header("Content-Disposition")
+                    ?.let { Regex("filename=\"?([^\";]+)\"?").find(it)?.groupValues?.get(1) }
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+
+                val name = Tbd.fileName(suggested ?: title, id)
+                name to bytes
             }
-
-            if (!Tbd.looksLikeTorrent(bytes)) {
-                throw IOException("Server did not return a torrent file (session expired?)")
-            }
-
-            val suggested = response.header("Content-Disposition")
-                ?.let { Regex("filename=\"?([^\";]+)\"?").find(it)?.groupValues?.get(1) }
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-
-            val name = Tbd.fileName(suggested ?: title, id)
-            Tbd.saveTorrent(appContext, name, bytes)
         }
+
+    /** Legacy in-memory save path, kept working for any caller that still uses it. */
+    suspend fun download(id: String, title: String): SavedTorrent {
+        val (name, bytes) = downloadPayload(id, title)
+        return Tbd.saveTorrent(appContext, name, bytes)
     }
 
     /** Saves a screenshot from the detail page into the gallery / Downloads. */
@@ -335,9 +440,18 @@ class TbdSession(context: Context) {
 
     // ---------------------------------------------------------------- personal / community
 
-    suspend fun bookmarks(): BookmarksPage {
-        val html = getHtml(Tbd.BOOKMARKS_PAGE)
-        return TbdParser.parseBookmarks(html)
+    suspend fun bookmarks(): CachedResult<BookmarksPage> {
+        val key = "bookmarks:1"
+        return try {
+            val html = getHtml(Tbd.BOOKMARKS_PAGE)
+            val page = TbdParser.parseBookmarks(html)
+            OfflineCache.put(appContext, key, html)
+            CachedResult(page, offline = false)
+        } catch (failure: Throwable) {
+            if (failure is kotlinx.coroutines.CancellationException) throw failure
+            val cached = OfflineCache.get(appContext, key)?.let { TbdParser.parseBookmarks(it) }
+            if (cached != null) CachedResult(cached, offline = true) else throw failure
+        }
     }
 
     suspend fun downloadHistory(query: String, page: Int): DownloadHistoryPage {

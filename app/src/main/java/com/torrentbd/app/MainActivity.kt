@@ -1,9 +1,10 @@
 package com.torrentbd.app
 
+import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.webkit.CookieManager
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -33,10 +34,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
@@ -49,7 +56,9 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -57,8 +66,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -78,12 +90,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.torrentbd.app.ui.ActivityOverviewScreen
 import com.torrentbd.app.ui.BonusBreakdownScreen
@@ -104,6 +121,7 @@ import com.torrentbd.app.ui.LocalDataSaver
 import com.torrentbd.app.ui.LoginScreen
 import com.torrentbd.app.ui.MailboxScreen
 import com.torrentbd.app.ui.MediaDetailScreen
+import com.torrentbd.app.ui.MyDownloadsScreen
 import com.torrentbd.app.ui.NotificationsScreen
 import com.torrentbd.app.ui.NoticeBanner
 import com.torrentbd.app.ui.PullToRefresh
@@ -130,13 +148,22 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    private var incomingIntent by mutableStateOf<Intent?>(null)
+    private var appVm: MainViewModel? = null
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(LocaleHelper.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        incomingIntent = if (savedInstanceState == null) intent else null
         enableEdgeToEdge()
         CookieManager.getInstance().setAcceptCookie(true)
         setContent {
             val vm: MainViewModel = viewModel()
+            appVm = vm
             val systemDark = isSystemInDarkTheme()
             val dark = when (vm.state.themeMode) {
                 ThemeMode.SYSTEM -> systemDark
@@ -157,29 +184,49 @@ class MainActivity : ComponentActivity() {
                     baseDensity.fontScale * vm.state.fontScale,
                 ),
             ) {
-                TbdTheme(dark = dark) {
+                TbdTheme(
+                    dark = dark,
+                    dynamic = vm.state.dynamicColor,
+                    amoled = vm.state.amoledDark,
+                ) {
                     CompositionLocalProvider(LocalDataSaver provides vm.state.dataSaver) {
                         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                            AppRoot(vm)
+                            AppRoot(vm, incomingIntent)
                         }
                     }
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        incomingIntent = intent
+    }
+
+    override fun onStart() {
+        super.onStart()
+        appVm?.onAppForegrounded()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        appVm?.onAppBackgrounded()
+    }
 }
 
 private data class Tab(
-    val label: String,
+    val labelRes: Int,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
 )
 
 private val TABS = listOf(
-    Tab("Exclusives", Icons.Default.Star),
-    Tab("Torrents", Icons.Default.Download),
-    Tab("Search", Icons.Default.Search),
-    Tab("Forums", Icons.Default.Forum),
-    Tab("Settings", Icons.Default.Settings),
+    Tab(R.string.nav_exclusives, Icons.Default.Star),
+    Tab(R.string.nav_torrents, Icons.Default.Download),
+    Tab(R.string.nav_search, Icons.Default.Search),
+    Tab(R.string.nav_forums, Icons.Default.Forum),
+    Tab(R.string.nav_settings, Icons.Default.Settings),
 )
 
 /**
@@ -304,6 +351,9 @@ private fun refreshSpecFor(route: Route, state: UiState, vm: MainViewModel): Ref
     Route.Featured -> RefreshSpec(state.featuredLoading) {
         vm.openFeatured(state.featuredPrevious, keepContent = true)
     }
+    is Route.Torrent -> if (state.torrentDetail != null) {
+        RefreshSpec(state.torrentDetailLoading) { vm.refreshTorrent() }
+    } else null
     is Route.Over -> when (val overlay = route.overlay) {
         Overlay.Bookmarks -> RefreshSpec(state.bookmarksLoading) { vm.loadBookmarks(force = true) }
         Overlay.DownloadHistory -> RefreshSpec(state.downloadHistoryLoading) {
@@ -327,6 +377,7 @@ private fun refreshSpecFor(route: Route, state: UiState, vm: MainViewModel): Ref
         Overlay.UserClasses -> RefreshSpec(state.userClassesLoading) { vm.loadUserClasses() }
         Overlay.Teams -> RefreshSpec(state.teamsLoading) { vm.loadTeams() }
         Overlay.Mailbox -> RefreshSpec(state.mailboxLoading) { vm.loadMailbox(force = true) }
+        Overlay.MyDownloads -> RefreshSpec(false) { vm.refreshLocalDownloads() }
         is Overlay.ReferenceArticle, is Overlay.RequestDetail -> null
     }
     else -> null
@@ -334,12 +385,16 @@ private fun refreshSpecFor(route: Route, state: UiState, vm: MainViewModel): Ref
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppRoot(vm: MainViewModel) {
+private fun AppRoot(vm: MainViewModel, incomingIntent: Intent?) {
     val state = vm.state
     val reduced = rememberReducedMotion()
     // Keeps each screen's rememberSaveable state (list position, pager page, ...) alive
     // while a detail route is on top, so pressing back lands exactly where the user left.
     val saveableStates = rememberSaveableStateHolder()
+
+    LaunchedEffect(incomingIntent) {
+        vm.handleShareIntent(incomingIntent)
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
@@ -352,10 +407,27 @@ private fun AppRoot(vm: MainViewModel) {
         }
     }
 
+    val notificationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> vm.onNotificationPermissionResult(granted) }
+
+    LaunchedEffect(state.notificationPermissionRequest) {
+        if (state.notificationPermissionRequest) {
+            vm.consumeNotificationPermissionRequest()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                notificationLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                vm.setBackgroundChecks(true)
+            }
+        }
+    }
+
     when {
         state.checking -> LoadingScreen("Checking your session…")
 
         !state.signedIn || state.showAuth -> LoginScreen(state = state, vm = vm)
+
+        state.appLocked -> LockScreen(state = state, vm = vm)
 
         else -> SignedInApp(
             state = state,
@@ -367,6 +439,85 @@ private fun AppRoot(vm: MainViewModel) {
 
     state.updateInfo?.let { release ->
         UpdateNotice(release = release, onDismiss = vm::dismissUpdate)
+    }
+}
+
+/** Gates the signed-in UI only; the login WebView is never covered by this screen. */
+@Composable
+private fun LockScreen(state: UiState, vm: MainViewModel) {
+    val context = LocalContext.current
+    val activity = (context as? FragmentActivity)
+        ?: (LocaleHelper.findActivity(context) as? FragmentActivity)
+    var prompting by remember { mutableStateOf(false) }
+
+    fun unlock() {
+        if (prompting) return
+        if (activity == null) {
+            vm.unlockApp()
+            return
+        }
+        prompting = true
+        AppLock.prompt(
+            activity = activity,
+            onSuccess = {
+                prompting = false
+                vm.unlockApp()
+            },
+            onError = { message ->
+                prompting = false
+                vm.setAppLockError(message)
+            },
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        if (state.appLockEnabled) unlock()
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(28.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Lock,
+                contentDescription = stringResource(R.string.lock_icon_description),
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(56.dp),
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
+            Text(
+                text = stringResource(R.string.lock_title),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.semantics { heading() },
+            )
+            androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.lock_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            state.appLockError?.let { message ->
+                androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.height(20.dp))
+            Button(onClick = { unlock() }) {
+                Text(stringResource(R.string.lock_unlock))
+            }
+            androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
+            TextButton(onClick = vm::signOut) {
+                Text(stringResource(R.string.lock_sign_out))
+            }
+        }
     }
 }
 
@@ -442,47 +593,6 @@ private fun SignedInApp(
     val routeKeyNow by rememberUpdatedState(routeKey(route))
     val goBackNow by rememberUpdatedState(goBack)
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        PredictiveBackHandler(enabled = goBack != null) { progress ->
-            gestureKey = routeKeyNow
-            try {
-                progress.collect { event ->
-                    backProgress.snapTo(event.progress.coerceIn(0f, 1f))
-                }
-                // Committed: finish sliding the current card off to the right, then pop it.
-                // The page underneath was never disposed, so it is already exactly as the
-                // user left it; no transition or reload is replayed on the way back.
-                if (!reduced && backProgress.value < 1f) {
-                    val remaining = 1f - backProgress.value
-                    backProgress.animateTo(
-                        targetValue = 1f,
-                        animationSpec = tween(
-                            durationMillis = (remaining * 220f).toInt().coerceAtLeast(70),
-                            easing = FastOutSlowInEasing,
-                        ),
-                    )
-                }
-                goBackNow?.invoke()
-                backProgress.snapTo(0f)
-            } catch (cancelled: CancellationException) {
-                // Released early (or interrupted by a new gesture): the screen must still
-                // spring back, so finish the animation outside the cancelled context.
-                withContext(NonCancellable) {
-                    backProgress.animateTo(0f, stopSpring)
-                }
-                throw cancelled
-            } finally {
-                gestureKey = null
-            }
-        }
-    } else {
-        BackHandler(enabled = goBack != null) { goBack?.invoke() }
-    }
-    LaunchedEffect(routeKey(route)) {
-        backProgress.snapTo(0f)
-        gestureKey = null
-    }
-
     // Success notices behave like snackbars: they dismiss themselves after a few seconds.
     LaunchedEffect(state.info) {
         val message = state.info
@@ -492,47 +602,137 @@ private fun SignedInApp(
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        // The tab layer is always composed, so returning from a detail page reveals the
-        // list at its stored position instead of recomposing a fresh copy at the top.
-        TabLayer(state = state, vm = vm, reduced = reduced, saveableStates = saveableStates)
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+    ) {
+        val wide = maxWidth >= 600.dp
+        val widePane = wide && state.tab in 1..3 && (
+            route is Route.Torrent || route is Route.Topic ||
+                route is Route.Board || route is Route.Media
+            )
 
-        // Detail pages stack on top of the tab (and of each other), each in its own
-        // SaveableStateProvider. The previous page is live underneath while the top card
-        // is dragged away in a predictive-back gesture.
-        chain.forEachIndexed { index, layerRoute ->
-            val isTop = index == chain.lastIndex
-            key(routeKey(layerRoute)) {
-                DetailLayer(
-                    route = layerRoute,
-                    state = state,
-                    vm = vm,
-                    reduced = reduced,
-                    saveableStates = saveableStates,
-                    // Read the progress in the draw layer so a back gesture never
-                    // recomposes the screens on every frame.
-                    cardProgress = {
-                        if (isTop && gestureKey == routeKey(layerRoute)) {
-                            backProgress.value.coerceIn(0f, 1f)
-                        } else {
-                            0f
-                        }
-                    },
-                )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !widePane) {
+            PredictiveBackHandler(enabled = goBack != null) { progress ->
+                gestureKey = routeKeyNow
+                try {
+                    progress.collect { event ->
+                        backProgress.snapTo(event.progress.coerceIn(0f, 1f))
+                    }
+                    // Committed: finish sliding the current card off to the right, then pop it.
+                    // The page underneath was never disposed, so it is already exactly as the
+                    // user left it; no transition or reload is replayed on the way back.
+                    if (!reduced && backProgress.value < 1f) {
+                        val remaining = 1f - backProgress.value
+                        backProgress.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(
+                                durationMillis = (remaining * 220f).toInt().coerceAtLeast(70),
+                                easing = FastOutSlowInEasing,
+                            ),
+                        )
+                    }
+                    goBackNow?.invoke()
+                    backProgress.snapTo(0f)
+                } catch (cancelled: CancellationException) {
+                    // Released early (or interrupted by a new gesture): the screen must still
+                    // spring back, so finish the animation outside the cancelled context.
+                    withContext(NonCancellable) {
+                        backProgress.animateTo(0f, stopSpring)
+                    }
+                    throw cancelled
+                } finally {
+                    gestureKey = null
+                }
             }
+        } else {
+            // Tablet two-pane (and pre-Android 13): no card peek, a simple back pop.
+            BackHandler(enabled = goBack != null) { goBack?.invoke() }
+        }
+        LaunchedEffect(routeKey(route)) {
+            backProgress.snapTo(0f)
+            gestureKey = null
         }
 
-        // Floating over the layer body instead of taking layout space, so showing or
-        // dismissing a notice never pushes the screen contents around.
-        NoticeBanner(
-            error = state.error,
-            info = state.info,
-            onDismiss = vm::dismissMessage,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .windowInsetsPadding(WindowInsets.statusBars)
-                .padding(top = 60.dp),
-        )
+        Box(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxSize()) {
+                // The tab layer is always composed, so returning from a detail page reveals
+                // the list at its stored position instead of a fresh copy at the top. On a
+                // tablet, a list tab shares the screen with the open detail pane.
+                Box(
+                    modifier = Modifier
+                        .weight(if (widePane) 0.42f else 1f)
+                        .fillMaxSize(),
+                ) {
+                    TabLayer(
+                        state = state,
+                        vm = vm,
+                        reduced = reduced,
+                        saveableStates = saveableStates,
+                        compact = widePane,
+                    )
+                }
+                if (widePane) {
+                    Box(Modifier.weight(0.58f).fillMaxSize()) {
+                        chain.forEachIndexed { index, layerRoute ->
+                            val isTop = index == chain.lastIndex
+                            key("pane-" + routeKey(layerRoute)) {
+                                DetailLayer(
+                                    route = layerRoute,
+                                    state = state,
+                                    vm = vm,
+                                    reduced = reduced,
+                                    saveableStates = saveableStates,
+                                    paneMode = true,
+                                    cardProgress = { 0f },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!widePane) {
+                // Detail pages stack on top of the tab (and of each other), each in its own
+                // SaveableStateProvider. The previous page is live underneath while the top
+                // card is dragged away in a predictive-back gesture.
+                chain.forEachIndexed { index, layerRoute ->
+                    val isTop = index == chain.lastIndex
+                    key(routeKey(layerRoute)) {
+                        DetailLayer(
+                            route = layerRoute,
+                            state = state,
+                            vm = vm,
+                            reduced = reduced,
+                            saveableStates = saveableStates,
+                            paneMode = false,
+                            // Read the progress in the draw layer so a back gesture never
+                            // recomposes the screens on every frame.
+                            cardProgress = {
+                                if (isTop && gestureKey == routeKey(layerRoute)) {
+                                    backProgress.value.coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Floating over the layer body instead of taking layout space, so showing or
+            // dismissing a notice never pushes the screen contents around.
+            NoticeBanner(
+                error = state.error,
+                info = state.info,
+                onDismiss = vm::dismissMessage,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .padding(top = 60.dp),
+            )
+        }
     }
 }
 
@@ -543,6 +743,7 @@ private fun TabLayer(
     vm: MainViewModel,
     reduced: Boolean,
     saveableStates: SaveableStateHolder,
+    compact: Boolean = false,
 ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -563,12 +764,20 @@ private fun TabLayer(
         bottomBar = {
             NavigationBar {
                 TABS.forEachIndexed { index, tab ->
+                    val label = stringResource(tab.labelRes)
                     NavigationBarItem(
                         selected = state.tab == index,
                         onClick = { vm.selectTab(index) },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) },
-                        alwaysShowLabel = true,
+                        icon = { Icon(tab.icon, contentDescription = label) },
+                        label = if (compact) null else {
+                            { Text(label) }
+                        },
+                        alwaysShowLabel = !compact,
+                        colors = NavigationBarItemDefaults.colors(
+                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                            selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                        ),
                     )
                 }
             }
@@ -625,16 +834,18 @@ private fun DetailLayer(
     vm: MainViewModel,
     reduced: Boolean,
     saveableStates: SaveableStateHolder,
+    paneMode: Boolean,
     cardProgress: () -> Float,
 ) {
     // One entrance per layer: only a page that was just pushed plays the Expressive
     // slide-in. A page that was already on the stack (now underneath) never replays it.
+    // In the tablet two-pane layout the detail fades in instead of sliding over the list.
     val visible = remember { MutableTransitionState(false) }
     visible.targetState = true
-    val enter = if (reduced) {
-        EnterTransition.None
-    } else {
-        slideInHorizontally(
+    val enter = when {
+        reduced -> EnterTransition.None
+        paneMode -> fadeIn(tween(180))
+        else -> slideInHorizontally(
             animationSpec = spring(
                 dampingRatio = 0.86f,
                 stiffness = Spring.StiffnessMediumLow,
@@ -749,6 +960,7 @@ private fun OverlayContent(overlay: Overlay, state: UiState, vm: MainViewModel) 
         Overlay.UserClasses -> UserClassesScreen(state, vm)
         Overlay.Teams -> TeamsScreen(state, vm)
         Overlay.Mailbox -> MailboxScreen(state, vm)
+        Overlay.MyDownloads -> MyDownloadsScreen(state, vm)
     }
 }
 
