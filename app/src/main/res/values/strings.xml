@@ -1,4 +1,97 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">TBDdroid</string>
+
+    <string name="nav_exclusives">Exclusives</string>
+    <string name="nav_torrents">Torrents</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_forums">Forums</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="lock_icon_description">App locked</string>
+    <string name="lock_title">TBDdroid is locked</string>
+    <string name="lock_subtitle">Confirm it\'s you to continue.</string>
+    <string name="lock_unlock">Unlock</string>
+    <string name="lock_sign_out">Sign out</string>
+
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_appearance_desc">Theme, colours and text size.</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_dynamic_color">Dynamic colour</string>
+    <string name="settings_dynamic_color_desc">Use Material You wallpaper colours on Android 12+.</string>
+    <string name="settings_amoled">AMOLED black</string>
+    <string name="settings_amoled_desc">Use pure black backgrounds in dark theme.</string>
+    <string name="settings_text_size">Text size</string>
+    <string name="settings_text_size_desc">Scales labels and paragraphs while keeping your system font size.</string>
+    <string name="settings_text_size_sample">Torrents, forums and settings scale with your choice.</string>
+    <string name="settings_text_size_value">%1$d%% of system text size</string>
+    <string name="settings_reset">Reset</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_desc">App labels and settings language.</string>
+    <string name="lang_system">System</string>
+    <string name="lang_english">English</string>
+    <string name="lang_bengali">বাংলা</string>
+
+    <string name="settings_behaviour">Behaviour</string>
+    <string name="settings_start_tab">Start tab</string>
+    <string name="settings_start_tab_desc">Tab opened after sign-in.</string>
+    <string name="settings_default_search">Default search scope</string>
+    <string name="settings_default_search_desc">What the Search tab searches first.</string>
+    <string name="settings_data_saver">Data saver</string>
+    <string name="settings_data_saver_desc">Skips posters and profile pictures in lists to save mobile data.</string>
+    <string name="settings_background_checks">Background checks</string>
+    <string name="settings_background_desc">Checks notifications about every 15 minutes while signed in.</string>
+    <string name="settings_my_downloads">My downloads</string>
+    <string name="settings_my_downloads_desc">Saved .torrent files on this device.</string>
+    <string name="settings_open">Open</string>
+
+    <string name="settings_privacy">Privacy &amp; security</string>
+    <string name="settings_privacy_desc">Protect the app and manage local data.</string>
+    <string name="settings_app_lock">App lock</string>
+    <string name="settings_app_lock_desc">Ask for fingerprint, face or screen lock when opening the app (and after one minute away).</string>
+    <string name="settings_clear_cache">Clear cache</string>
+    <string name="settings_clear_cache_desc">Cached torrents, bookmarks, watchlists, FAQ and rules.</string>
+    <string name="settings_clear_cache_button">Clear cache (%1$s)</string>
+    <string name="settings_clear_local">Clear local data</string>
+    <string name="settings_clear_local_desc">Recently viewed, cached pages and cached reference pages. Site bookmarks and downloads are untouched.</string>
+    <string name="settings_clear_local_button">Clear local data</string>
+    <string name="settings_session">Session</string>
+    <string name="settings_session_desc">Signed in with site cookies; your password is never stored by the app. TorrentBD binds the session to your IP, so switching networks may ask you to sign in again.</string>
+    <string name="settings_sign_out">Sign out and clear cookies</string>
+
+    <string name="settings_updates">Updates</string>
+    <string name="settings_updates_desc">Checks GitHub releases at most once a day on launch.</string>
+    <string name="settings_check_updates">Check for updates</string>
+    <string name="settings_checking">Checking…</string>
+    <string name="settings_version">Version %1$s (%2$d)</string>
+
+    <string name="settings_about">About</string>
+    <string name="settings_about_desc">TBDdroid %1$s is an unofficial client for TorrentBD. Downloads are limited to .torrent files; the app never joins swarms or seeds.</string>
+    <string name="settings_source">Source code on GitHub</string>
+    <string name="settings_private_title">Keep your torrents private</string>
+    <string name="settings_private_desc">Every .torrent file carries your personal passkey. Sharing one hands over your account.</string>
+    <string name="settings_site">Site</string>
+    <string name="settings_site_desc">Downloads are limited to .torrent files from download.php. The app does not join swarms, seed, or fetch content.</string>
+
+    <string name="downloads_title">My downloads</string>
+    <string name="downloads_empty">No saved torrents yet. Tap the download button on any torrent.</string>
+    <string name="downloads_open_with">Open with</string>
+    <string name="downloads_share">Share</string>
+    <string name="downloads_detail">Open detail</string>
+    <string name="downloads_remove">Remove from list</string>
+    <string name="offline_chip">Offline copy</string>
+
+    <string name="shortcut_search_short">Search</string>
+    <string name="shortcut_search_long">Search TorrentBD</string>
+    <string name="shortcut_bookmarks_short">Bookmarks</string>
+    <string name="shortcut_bookmarks_long">Open bookmarks</string>
+    <string name="shortcut_hnr_short">H&amp;R</string>
+    <string name="shortcut_hnr_long">Hit &amp; Run warnings</string>
+    <string name="shortcut_mailbox_short">Mailbox</string>
+    <string name="shortcut_mailbox_long">Open mailbox</string>
+    <string name="shortcut_seedbonus_short">Seedbonus</string>
+    <string name="shortcut_seedbonus_long">Open Seedbonus</string>
 </resources>
