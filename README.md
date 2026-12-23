@@ -1,13 +1,29 @@
 # TBDdroid
 
 An unofficial, personal Android client for TorrentBD: the Exclusives showcase, a
-Browse hub with the home-page Torrents feed plus Movies & TV discovery, read-only watchlists,
-the featured-torrents archive, scoped search, rich torrent details with read-only comments,
-the forums, a personal shelf and notifications, community requests, Seedbonus and H&R
-overviews, a reference hub (Rules, FAQ, user classes, teams), a daily update check, and
-downloading **only** the `.torrent` file. No swarm, no seeding, no content downloads.
+Browse hub with the home-page Torrents feed plus Movies & TV discovery, watchlists,
+the featured-torrents archive, scoped search, rich torrent details with comments and
+torrent actions, the forums with replies and voting, a personal shelf with mailbox and
+notifications, community requests, Seedbonus shop redemptions and H&R zaps, a reference hub
+(Rules, FAQ, user classes, teams), a daily update check, and downloading **only** the
+`.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.11.5 “Personal” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.12.0 “Participate” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+
+0.12.0 “Participate” adds user-initiated write actions, each confirmed first when it costs
+Seedbonus or cannot be undone: bookmark / thank / rep / gift Seedbonus / report / reseed
+request and an optional site rating on torrent pages; a BBCode torrent comment composer with
+preview and a 60 second client-side throttle; request voting, filling and creation (plus
+discard / reset / delete for your own requests only); movie and TV rating plus watchlist
+creation and “add to watchlist”; forum replies with a BBCode toolbar, quote prefill, preview,
+follow & bookmark toggles, post upvotes, new topics, user tagging and post reports; a mailbox
+with search, thread view, compose (with username validation), reply and delete; Seedbonus shop
+redemptions using the site's exact form fields; and H&R zaps with Seedbonus or a coupon.
+Every write is an explicit tap, is never retried automatically, disables its control while
+sending, shows the site's own rejection message, and reports the result in a notice banner.
+Endpoints that could not be verified stay read-only with a browser link: the FL-token form,
+shop trades that need free-text input, forum per-topic display preferences and the shoutbox.
+The version code moves to 17 (0.11.5 shipped as 16) so the update installs over 0.11.5.
 
 0.11.5 fixes: pull-to-refresh now advances in mechanical detents - the arrow snaps a
 notch at a time with a crisp tick on every step, a firmer bump when the threshold arms and
@@ -74,12 +90,14 @@ the TorrentBD top bar stays fixed.
     Internal / Active toggles, a name filter, paging and the direct `.torrent` button
   - **Movies & TV (Discover)**: New Releases, Trending and Browse & Filter catalogues
     (`movies.php` / `tv.php` with `module=new|trending|filter`, `itt`, `iyf`, `iyt`, `ln`, `gn`,
-    `ntw`, `sort=gbb`, `goat=1`) plus read-only **Watchlists** (`watchlists.php?type=movie|series`)
+    `ntw`, `sort=gbb`, `goat=1`) plus **Watchlists** (`watchlists.php?type=movie|series`):
+    list your watchlists, create a Private or Public watchlist, and open any list on the site
   - **Title pages** (`movies.php?module=torrents&id=...` / `tv.php?module=torrents&id=...`):
     poster, title, genres, language, clickable IMDb / RT / Metacritic / TMDb / TBD rating chips,
     facts (Released / Premiered, Seasons, Network, ...), Director / Writer / Stars with
     filmography links, plot, **Play trailer** (opens YouTube), title torrents that open the
-    torrent page, and Similar Picks
+    torrent page, Similar Picks, and a **Rate & watchlist** card: slide a 10–100 site rating
+    (steps of 10) and save it, or add the title to an existing watchlist or a new private one
 - **Search** tab: scoped Khoj search via `ajsearch.php` — Torrents, Movies, TV Series, Forums,
   FAQ and Users — with active filter chips and clear-all, local recent-search history and
   paging:
@@ -112,16 +130,35 @@ the TorrentBD top bar stays fixed.
     full-screen pager with pinch zoom and a **Save** button that writes the image to
     `Pictures/TBDdroid`
   - the file list with per-file sizes
+  - **Participate** card: Bookmark / Unbookmark, Thank uploader, Add rep point (one-shot each),
+    Gift Seedbonus (50 / 100 / 200 / 500 / 1000 SB, confirmation shows the cost), Report
+    (reason picker, link required for Duplicate Upload, optional comment), Request reseed
+    (300 SB cost, optional 500–2000 SB bounty refunded after 7 days if unfilled, quota shown)
+    and an optional 10–100 TBD site rating when the torrent has a content id
+  - **Comments** composer with a BBCode toolbar (bold, italic, underline, URL, quote, spoiler,
+    center), optional tagging of quoted users, site preview (`ajgetpreview.php`), a 60 second
+    client-side posting throttle, and an automatic comment-list refresh after posting
 - **Forums** tab: latest topics, every forum section grouped like the website, and topic pages
   with the original post, replies and properly rendered quotes — the site's
   `div.quote-block` (author in `.title`, quoted text in `.body`) is shown as an indented card
   with the quoted author above the quoted text, and the reply below it; `<br>` line breaks in
   posts and quotes are preserved
+  - **Participating**: Follow / Bookmark toggles for the topic, Upvote on posts the site allows
+    (one-shot, count updates in place), Quote to prefill the reply box, Report post, and a
+    reply composer with a BBCode toolbar (bold, italic, underline, URL, quote, spoiler, center),
+    optional quoted-user tags, a notify-me checkbox and server-side preview
+  - **New topic** from a forum section with title, body (same toolbar and preview) and a
+    notify checkbox; per-topic display preferences remain on the website
 - Profile screen with account details and **live Activity** counters plus the torrents behind
   them (`activities.php`)
-- **You** section on the profile screen (0.11.0 “Personal”, all read-only):
+- **You** section on the profile screen (0.11.0 “Personal”, extended with participation in
+  0.12.0):
   - **Bookmarks** (`bookmarks.php`): bookmarked torrents with the direct `.torrent` button, plus
     bookmarked forum topics that open the existing topic screen
+  - **Mailbox** (`mailbox.php`, `?inbox&search=`): inbox with search and unread markers, thread
+    view, compose (recipient, subject, message with an optional username check through
+    `validatePmReceiver`), reply inside a thread, and delete conversation with a confirmation
+    that states the whole thread is removed
   - **Download history** (`download-history.php`, search + paging): torrent, uploader, size,
     completed date, seed time, active indicator and “Re-download .torrent”
   - **Recently viewed**: last 24 torrents / forum topics opened on this device, stored locally
@@ -132,21 +169,28 @@ the TorrentBD top bar stays fixed.
     (topics open in-app; other links open in the browser), search, “Mark all read” through the
     site's `ajscripts.php` task, and an unread count badge on the profile bubble
   - **Requests** (`requests.php`): sort chips Reward / Votes / Added / Fulfilled, name search,
-    category filter, “My Requests” (`user_id=<own id>`), paging, and a read-only detail screen
-    (`?module=show&id=…`); voting/filling is planned for 0.12.0
+    category filter, “My Requests” (`user_id=<own id>`), paging, and a detail screen
+    (`?module=show&id=…`) with Vote +1, Fill request (URL dialog), and Discard / Reset / Delete
+    with a reason dialog only when you are the requester; **New request** creates one from
+    title, category, details, bounty (0–50 GB) and optional expiry, then switches the list to
+    My Requests so the new request is visible
   - **Reseed requests** (`reseed-requests.php`, paging): torrent (opens the torrent page),
     requester, valid till and reward
   - **Seedbonus** (`seedbonus.php`, `seedbonus-history.php`, `seedbonus-breakdown.php`):
-    current balance, “How it works”, read-only shop cards, trades history and per-torrent
-    seeding rates / empty state; redemption is planned for 0.12.0
+    current balance, “How it works”, shop cards with a **Redeem** button for plain redeem forms
+    (confirmation shows cost, description and any site confirmation text; the balance and
+    history refresh after redeeming), trades history and per-torrent seeding rates; items the
+    app cannot post safely stay read-only with “Open shop in browser”
   - **Hit & run** (`hnr.php`): Seed To Go intro and H&R torrents with seed-time / data columns,
-    each opening the torrent page; zapping is planned for 0.12.0
+    each opening the torrent page, plus **Zap for N SB** (confirmation shows the exact cost)
+    and **Zap with coupon** (consumes one Seed To Go FL token); after a zap the H&R list is
+    re-fetched to confirm the item is gone
   - **Reference hub**: Rules (`rules.php`) and searchable FAQ (`faq.php`) cached locally for
     offline reading with detail pages, user classes (`user-classes.php`) with the user's own
     rank highlighted and a shortcut to the Seedbonus shop, and teams (`teams.php`)
-- **Torrent comments (read only)** on the torrent page (`comments.php?type=torrent&id=…&page=N`):
-  author, rank, time and body, “Load more comments” paging and “Open in browser”; posting
-  comments is planned for 0.12.0
+- **Torrent comments** on the torrent page (`comments.php?type=torrent&id=…&page=N`):
+  author, rank, time and body, “Load more comments” paging and “Open in browser”; posting is
+  done in-app with the BBCode composer described above (one comment per 60 seconds)
 - **Update checker**: on launch (throttled once a day) compares the latest GitHub release of
   `mustarikul/TBDdroid` with the installed version and shows a dismissible notice with release
   notes and “Open release page”; Settings also has a manual “Check for updates” button
@@ -190,7 +234,7 @@ agent is `WebSettings.getDefaultUserAgent()`, matching the WebView — required 
 | Search (all scopes) | `POST /ajsearch.php` |
 | Movies / TV catalogues | `GET /movies.php`, `GET /tv.php` (`module=new` / `trending` / `filter`, `page=N`) |
 | Movie / TV title page | `GET /movies.php?module=torrents&id=IMDB_ID`, `GET /tv.php?module=torrents&id=ID` |
-| Watchlists (read-only) | `GET /watchlists.php?type=movie` or `type=series` |
+| Watchlists | `GET /watchlists.php?type=movie` or `type=series`; `GET /watchlists.php?module=show&id=ID` |
 | Featured torrents | `GET /featured-torrents.php`, `GET /featured-torrents.php?previous=1` |
 | One torrent | `GET /torrents-details.php?id=TORRENT_ID` |
 | Torrent description | `POST /ajloaddescr.php` with form field `i=TORRENT_ID` (the fragment the detail page injects into `#description`: MediaInfo, screenshots, notes) |
@@ -265,8 +309,10 @@ counter is `.kuddus-results-counter`.
 `.timdb`, `.inl-rating`, `.imdb-data` rows, `#trailer-frame`, `table.movie-torrents-table` /
 `table.tv-table`, and a Similar Picks block.
 
-**Watchlists & featured** — `watchlists.php?type=movie|series` renders the signed-in account's
-watchlists as `table.watchlist-table` cards (read-only in the app; create/edit on the site).
+**Watchlists & featured** — `watchlists.php?type=movie|series` lists the signed-in account's
+watchlists (`li.wl-item > a[href*="module=show&id="]`); each list page renders `table.watchlist-table`
+rows. The app can create a list (`module=addNewWatchlist`) and add a title to an existing or new
+list; renaming / deleting lists stays on the website via “Manage on site”.
 `featured-torrents.php` lists the current queue and `featured-torrents.php?previous=1` the
 previously featured rows of `table.simple-data-table` (Torrent, Added by, Added on).
 
@@ -279,7 +325,71 @@ only carries `↑ … ↓ …` placeholders, so the app combines both pages.
 sections. Topic pages use `.post-container`, `.posted-by`, `.posted-on` and `.post-body`
 (an inner `.post-body` holds the written reply). Quotes inside a reply are
 `div.quote-block` → `.title` (`<b>author</b> wrote:`) and `a > .body` with the quoted text;
-the parser also accepts `blockquote` / `.quote` as a fallback.
+the parser also accepts `blockquote` / `.quote` as a fallback. The topic page also exposes
+`#ftta-container` (`i#ft-follow` / `i#ft-bookmark`, `.green-text` when active), the reply form
+`#forum-reply-form`, quote buttons `i.quote[data-quote-pid]`, and the new-topic modal
+`#create-forum-topic` (visible in a section page).
+
+## Write actions (0.12.0)
+
+All writes are form-encoded POSTs through the signed-in OkHttp session with the site's
+`Origin` / `Referer` / `X-Requested-With` headers. Nothing is retried automatically, each
+control is disabled while its request is in flight, and the site's flash / JSON / error page
+message is surfaced in the notice banner.
+
+| action | request |
+| --- | --- |
+| Torrent bookmark on | `POST /bookmarks.php` `task=bookmarkTorrent`, `id` |
+| Torrent bookmark off | `POST /ajscripts.php` `{task:"bookmarkTorrent", id}` → JSON |
+| Thank uploader | `POST /ajthank.php` `{i: torrentId}` → JSON |
+| Add rep point | `POST /ajaddrep.php` `{i: torrentId}` → JSON |
+| Gift Seedbonus | `POST /ajgiftsb.php` `{t: torrentId, a: 50\|100\|200\|500\|1000}` |
+| Report torrent | `POST /report.php?success=1` `report_type=torrent`, `rcid`, `report_reason`, `dupe_link`, `report_comment` |
+| Reseed request | `POST /ajscripts.php` `{task:"sendReseedRequest", torrent_id, reseed_bounty}` |
+| Site rating (torrent, movie, TV) | `POST /ajscripts.php` `{task:"setMediaRating", ic_id, site_user_rating}` (10–100) |
+| Post torrent comment | `POST /comments-process.php` `action=create_comment`, `type=torrent`, `id`, `comment_text`, `isAjax=1` (+ `tag_quoted_users=yes`, `tagged_users`) |
+| BBCode preview | `POST /ajgetpreview.php` `{task:"getPreview", text}` |
+| Request vote | `POST /requests.php` `module=voteForRequest`, `request_id` |
+| Request fill | `POST /requests.php` `module=fillRequest`, `request_id`, `request_fill_url` |
+| Request create | `POST /requests.php` `module=addRequest`, `request_name`, `request_category`, `request_details`, `request_bounty` (0–50 GB), `request_expiry` |
+| Request delete / discard / reset | `POST /requests.php` `module=deleteRequest\|discardRequest\|resetRequest`, `request_id`, `delete_reason\|discard_reason\|reset_reason` — shown only when the requester is the signed-in user |
+| Watchlist create | `POST /watchlists.php` `module=addNewWatchlist`, `new_wl_name`, `wl_type=movie\|series`, `wl_privacy=private\|public` |
+| Add title to watchlist | `POST /movie-tv-process.php` `module=addToWatchlist`, `i_c_id`, `wl_id` or `new_wl_name`, `isAjax=1` → JSON |
+| Forum follow / bookmark | `POST /ajscripts.php` `{task:"followForumTopic"\|"bookmarkForumTopic", id: topicId}` → JSON |
+| Forum post upvote | `POST /ajforums.php` `{task:"rating", postid, rating:1}` → JSON |
+| Forum reply | `POST /forums-process.php` `submit=reply`, `topicid`, `reply_text` (+ optional tagged users / notification fields) |
+| Forum new topic | `POST /forums-process.php` `submit=newtopic`, `newtopicname`, `forumid`, `newtopicbody` (+ optional `is_notification_on=yes`) |
+| Forum tag users | `POST /forums-process.php` `tagpostid`, `tagstext`, `submit=tagpeople` |
+| Forum report post | `POST /report.php` with the post's forum/topic/post ids and a required reason |
+| Mail compose | `POST /mailbox-process.php` `id=""`, `msg_task=compose`, `sendto`, `subject`, `msg` |
+| Mail reply | `POST /mailbox-process.php` `msg_task=reply`, `replyToThread`, `reply_text` |
+| Mail delete thread | `POST /ajscripts.php` `{task:"deleteMessageThread", "threads[]": threadId}` → JSON |
+| PM receiver check | `POST /ajscripts.php` `{task:"validatePmReceiver", receiver}` → JSON |
+| Seedbonus redeem | `POST /seedbonus.php` with the card's exact hidden fields (`module=trade`, `trade_id`, `seedbonus_amount`, plus confirm-ext fields) and the submit button's `name=trade_id` |
+| H&R zap | `POST /hnr-zap.php` `torrentid`, `submit=seedbonus\|coupon` |
+
+**Costs and consequences**
+
+- **Gift Seedbonus**: 50 / 100 / 200 / 500 / 1000 SB transferred from your balance to the
+  uploader; irreversible.
+- **Reseed request**: 300 SB deducted immediately, plus an optional bounty of 500–2000 SB.
+  The bounty is credited back after 7 days if nobody reseeds. The site's daily quota is shown
+  in the dialog.
+- **Seedbonus shop**: the confirmation dialog states the item's cost, description and any
+  site-supplied confirmation text; the balance is refreshed after redeeming. Trades that need
+  free-text input, the FL-token form and any non-redeemable row stay read-only with an
+  “Open shop in browser” button.
+- **H&R zap**: the dialog states the exact Seedbonus cost (or that one Seed To Go coupon is
+  consumed) and notes that the next zap costs 50% more after a Seedbonus zap; success is
+  verified by re-fetching `hnr.php` and checking the torrent is no longer listed.
+- **Requests**: delete / discard / reset require a reason and are gated to your own requests,
+  because the site's HTML carries those forms on every request page.
+- **Reports**: torrent reports require a reason and a duplicate link for “Duplicate Upload”;
+  forum post reports require a reason.
+- **One-shot locks**: thanks, rep, reseed requests and request votes are locked after one
+  successful send on the same screen. Shoutbox is not included.
+- **Left on the website**: FL-token activation, shop items with input fields, renaming or
+  deleting watchlists, forum per-topic display preferences.
 
 **Torrent detail markup** — `table.torrent-info tr` holds `Size`, `Category`, `Audio`,
 `Subtitle` (language names in `img[data-tippy-content]`), `Uploaded`, `Last Active`,
