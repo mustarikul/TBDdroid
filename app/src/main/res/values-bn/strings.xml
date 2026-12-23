@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TBDdroid</string>
+
+    <string name="nav_exclusives">এক্সক্লুসিভ</string>
+    <string name="nav_torrents">টররেন্ট</string>
+    <string name="nav_search">খুঁজুন</string>
+    <string name="nav_forums">ফোরাম</string>
+    <string name="nav_settings">সেটিংস</string>
+
+    <string name="lock_icon_description">অ্যাপ লক করা আছে</string>
+    <string name="lock_title">TBDdroid লক করা আছে</string>
+    <string name="lock_subtitle">চালিয়ে যেতে আপনার পরিচয় নিশ্চিত করুন।</string>
+    <string name="lock_unlock">আনলক</string>
+    <string name="lock_sign_out">সাইন আউট</string>
+
+    <string name="settings_appearance">চেহারা</string>
+    <string name="settings_appearance_desc">থিম, রঙ ও লেখার আকার।</string>
+    <string name="settings_theme">থিম</string>
+    <string name="theme_system">সিস্টেম</string>
+    <string name="theme_light">হালকা</string>
+    <string name="theme_dark">গাঢ়</string>
+    <string name="settings_dynamic_color">ডায়নামিক রঙ</string>
+    <string name="settings_dynamic_color_desc">অ্যান্ড্রয়েড ১২+ এ Material You ওয়ালপেপার রঙ ব্যবহার করুন।</string>
+    <string name="settings_amoled">AMOLED কালো</string>
+    <string name="settings_amoled_desc">গাঢ় থিমে সম্পূর্ণ কালো পটভূমি ব্যবহার করুন।</string>
+    <string name="settings_text_size">লেখার আকার</string>
+    <string name="settings_text_size_desc">সিস্টেম ফন্টের আকার রেখে সব লেখা বড় বা ছোট করে।</string>
+    <string name="settings_text_size_sample">টররেন্ট, ফোরাম ও সেটিংস আপনার পছন্দ অনুযায়ী বড় হয়।</string>
+    <string name="settings_text_size_value">সিস্টেম লেখার আকারের %1$d%%</string>
+    <string name="settings_reset">রিসেট</string>
+    <string name="settings_language">ভাষা</string>
+    <string name="settings_language_desc">অ্যাপের লেখা ও সেটিংসের ভাষা।</string>
+    <string name="lang_system">সিস্টেম</string>
+    <string name="lang_english">English</string>
+    <string name="lang_bengali">বাংলা</string>
+
+    <string name="settings_behaviour">আচরণ</string>
+    <string name="settings_start_tab">শুরুর ট্যাব</string>
+    <string name="settings_start_tab_desc">সাইন-ইনের পর যে ট্যাব খুলবে।</string>
+    <string name="settings_default_search">ডিফল্ট অনুসন্ধান</string>
+    <string name="settings_default_search_desc">সার্চ ট্যাব প্রথমে যা খুঁজবে।</string>
+    <string name="settings_data_saver">ডেটা সেভার</string>
+    <string name="settings_data_saver_desc">মোবাইল ডেটা বাঁচাতে তালিকায় পোস্টার ও ছবি এড়িয়ে যায়।</string>
+    <string name="settings_background_checks">ব্যাকগ্রাউন্ড চেক</string>
+    <string name="settings_background_desc">সাইন-ইন থাকলে প্রায় প্রতি ১৫ মিনিটে নোটিফিকেশন দেখে।</string>
+    <string name="settings_my_downloads">আমার ডাউনলোড</string>
+    <string name="settings_my_downloads_desc">এই ডিভাইসে থাকা .torrent ফাইল।</string>
+    <string name="settings_open">খুলুন</string>
+
+    <string name="settings_privacy">গোপনীয়তা ও নিরাপত্তা</string>
+    <string name="settings_privacy_desc">অ্যাপ সুরক্ষিত করুন ও লোকাল ডেটা সামলান।</string>
+    <string name="settings_app_lock">অ্যাপ লক</string>
+    <string name="settings_app_lock_desc">অ্যাপ খোলার সময় (এবং এক মিনিট দূরে থাকার পর) ফিঙ্গারপ্রিন্ট, ফেস বা স্ক্রিন লক চাইবে।</string>
+    <string name="settings_clear_cache">ক্যাশ মুছুন</string>
+    <string name="settings_clear_cache_desc">ক্যাশ করা টররেন্ট, বুকমার্ক, ওয়াচলিস্ট, FAQ ও নিয়ম।</string>
+    <string name="settings_clear_cache_button">ক্যাশ মুছুন (%1$s)</string>
+    <string name="settings_clear_local">লোকাল ডেটা মুছুন</string>
+    <string name="settings_clear_local_desc">সম্প্রতি দেখা, ক্যাশ করা পাতা ও রেফারেন্স। সাইটের বুকমার্ক ও ডাউনলোড অক্ষত থাকে।</string>
+    <string name="settings_clear_local_button">লোকাল ডেটা মুছুন</string>
+    <string name="settings_session">সেশন</string>
+    <string name="settings_session_desc">সাইট কুকি দিয়ে সাইন-ইন; অ্যাপ আপনার পাসওয়ার্ড কখনো রাখে না। TorrentBD সেশন আপনার IP-র সঙ্গে বাঁধে, তাই নেটওয়ার্ক বদলালে আবার সাইন-ইন চাইতে পারে।</string>
+    <string name="settings_sign_out">সাইন আউট ও কুকি মুছুন</string>
+
+    <string name="settings_updates">আপডেট</string>
+    <string name="settings_updates_desc">চালুর সময় দিনে সর্বোচ্চ একবার GitHub রিলিজ দেখে।</string>
+    <string name="settings_check_updates">আপডেট দেখুন</string>
+    <string name="settings_checking">দেখা হচ্ছে…</string>
+    <string name="settings_version">সংস্করণ %1$s (%2$d)</string>
+
+    <string name="settings_about">সম্পর্কে</string>
+    <string name="settings_about_desc">TBDdroid %1$s হলো TorrentBD-এর একটি আনঅফিসিয়াল ক্লায়েন্ট। শুধু .torrent ফাইল ডাউনলোড হয়; অ্যাপ swarm-এ যোগ দেয় না বা seed করে না।</string>
+    <string name="settings_source">GitHub-এ সোর্স কোড</string>
+    <string name="settings_private_title">টররেন্ট গোপন রাখুন</string>
+    <string name="settings_private_desc">প্রতিটি .torrent ফাইলে আপনার ব্যক্তিগত পাসকি থাকে। শেয়ার করলে অ্যাকাউন্ট ঝুঁকিতে পড়ে।</string>
+    <string name="settings_site">সাইট</string>
+    <string name="settings_site_desc">ডাউনলোড শুধু download.php-এর .torrent ফাইলে সীমাবদ্ধ। অ্যাপ swarm-এ যোগ দেয় না, seed করে না বা কনটেন্ট নামায় না।</string>
+
+    <string name="downloads_title">আমার ডাউনলোড</string>
+    <string name="downloads_empty">এখনো কোনো টররেন্ট সেভ হয়নি। যেকোনো টররেন্টে ডাউনলোড বাটনে চাপুন।</string>
+    <string name="downloads_open_with">দিয়ে খুলুন</string>
+    <string name="downloads_share">শেয়ার</string>
+    <string name="downloads_detail">বিস্তারিত</string>
+    <string name="downloads_remove">তালিকা থেকে সরান</string>
+    <string name="offline_chip">অফলাইন কপি</string>
+
+    <string name="shortcut_search_short">খুঁজুন</string>
+    <string name="shortcut_search_long">TorrentBD খুঁজুন</string>
+    <string name="shortcut_bookmarks_short">বুকমার্ক</string>
+    <string name="shortcut_bookmarks_long">বুকমার্ক খুলুন</string>
+    <string name="shortcut_hnr_short">H&amp;R</string>
+    <string name="shortcut_hnr_long">হিট ও রান সতর্কতা</string>
+    <string name="shortcut_mailbox_short">মেইলবক্স</string>
+    <string name="shortcut_mailbox_long">মেইলবক্স খুলুন</string>
+    <string name="shortcut_seedbonus_short">সিডবোনাস</string>
+    <string name="shortcut_seedbonus_long">সিডবোনাস খুলুন</string>
+</resources>
