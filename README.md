@@ -25,6 +25,33 @@ Endpoints that could not be verified stay read-only with a browser link: the FL-
 shop trades that need free-text input, forum per-topic display preferences and the shoutbox.
 The version code moves to 17 (0.11.5 shipped as 16) so the update installs over 0.11.5.
 
+0.13.0 "Polish" is a platform, reliability and accessibility pass. It adds an in-app
+download manager that saves `.torrent` files to `Download/TBDdroid` (MediaStore on
+Android 10+, public Downloads on 8/9) with sanitised file names, a completion notification
+with Open with / Share actions, and a local "My downloads" list (open with, share, open
+detail, remove from list). Deep links for `torrents-details.php?id=*`, forum topics,
+movies/tv detail pages and the app's own `tbddroid://` links open the right in-app screen
+after sign-in; shared plain text containing a TorrentBD link opens that link and any
+other shared text prefills Search. Viewed torrent details, the first bookmarks page,
+watchlists, FAQ, rules and reference articles are cached on-device and shown with an
+"Offline copy" chip plus pull-to-refresh when the network is unavailable; Settings has
+"Clear cache" with its size. A WorkManager job checks pending notifications about every
+15 minutes (and once on app open) while signed in, posts on the "Messages and alerts"
+channel with deep links into Notifications / Mailbox, respects `POST_NOTIFICATIONS`, can
+be turned off in Settings and is cancelled on sign-out. App lock uses BiometricPrompt
+(fingerprint, face or device screen lock) on cold start and after one minute away, and
+never covers the login WebView. At 600dp and wider, Torrents, Search and Forums use a
+two-pane list + detail layout (predictive back peek is replaced by a plain back pop and
+a fade while a pane is open). Accessibility adds content descriptions, headings, 48dp
+touch targets and Bengali (`values-bn`) translations for app labels and Settings, with a
+System / English / বাংলা language selector. Static launcher shortcuts open Search,
+Bookmarks, H&R, Mailbox and Seedbonus. Settings is regrouped into Appearance, Behaviour,
+Privacy & security, Updates, About/source and Site, keeping existing saved preferences.
+The optional Glance home-screen widget and Compose shared-element hero transition were
+intentionally skipped because they are not stable on the current Compose/Glance stack
+without extra dependencies; subtle fade/scale motion and the existing animated counters
+are used instead. Version code moves to 18 so 0.13.0 installs over 0.12.0 (versionCode 17).
+
 0.11.5 fixes: pull-to-refresh now advances in mechanical detents - the arrow snaps a
 notch at a time with a crisp tick on every step, a firmer bump when the threshold arms and
 a confirm bump when the refresh starts; the pull loader only appears for a refresh the pull
