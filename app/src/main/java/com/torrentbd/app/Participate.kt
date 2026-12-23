@@ -268,7 +268,7 @@ object ParticipateParser {
 
     fun parseShop(html: String): List<SeedbonusShopItem> {
         val doc = Jsoup.parse(html)
-        val forms = doc.select("form").filter { form ->
+        val forms = doc.select("form").toList().filter { form ->
             val action = form.attr("action").lowercase()
             action.endsWith("seedbonus.php") &&
                 form.selectFirst("input[name=module][value=trade]") != null
@@ -281,7 +281,7 @@ object ParticipateParser {
                     (el.tagName() == "input" &&
                         el.attr("type").lowercase() !in listOf("hidden", "submit", "button", "radio", "checkbox"))
             }
-            val hiddenFields = inputs.filter { el ->
+            val hiddenFields = inputs.toList().filter { el ->
                 el.tagName() == "input" &&
                     el.attr("type").lowercase() == "hidden" &&
                     el.attr("name").isNotBlank()
@@ -311,7 +311,8 @@ object ParticipateParser {
 
             var name = ""
             if (row.tagName() == "tr") {
-                val cells = row.children().filter { it.tagName() == "td" || it.tagName() == "th" }
+                val cells = row.children().toList()
+                    .filter { it.tagName() == "td" || it.tagName() == "th" }
                     .map { clean(it.text()) }
                 name = cells.firstOrNull { cell ->
                     val lower = cell.lowercase()
