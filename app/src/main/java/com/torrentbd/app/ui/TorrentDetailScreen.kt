@@ -180,6 +180,10 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
             }
         }
 
+        item(key = "actions") {
+            TorrentActionsCard(detail, state, vm)
+        }
+
         detail.uploader?.let { uploader ->
             item(key = "uploader") {
                 DetailCard(title = "Uploaded by", slot = nextSlot()) {
@@ -389,11 +393,7 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
                     }) { Text("Open in browser") }
                 },
             ) {
-                Text(
-                    text = "Read-only on this screen — posting comments arrives in 0.12.0.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                TorrentCommentComposer(detail.id, state, vm)
                 if (state.commentsLoading && state.comments.isEmpty()) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         ExpressiveLoader(size = 16.dp)

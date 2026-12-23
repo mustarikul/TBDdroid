@@ -232,7 +232,7 @@ private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewMod
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "Your bookmarks, history, activity and site reference — all read-only.",
+                        text = "Your bookmarks, history, requests, mailbox, Seedbonus and site reference. Writes always ask before sending.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -268,7 +268,7 @@ private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewMod
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ProfileShortcut(
                             title = "Requests",
-                            subtitle = "Community requests",
+                            subtitle = "Request, vote & fill",
                             modifier = Modifier.weight(1f),
                             onClick = vm::openRequests,
                         )
@@ -281,33 +281,39 @@ private fun ProfileContent(profile: UserProfile, state: UiState, vm: MainViewMod
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ProfileShortcut(
+                            title = "Mailbox",
+                            subtitle = "Inbox, compose & reply",
+                            modifier = Modifier.weight(1f),
+                            onClick = vm::openMailbox,
+                        )
+                        ProfileShortcut(
                             title = "Seedbonus",
                             subtitle = "Balance & shop",
                             modifier = Modifier.weight(1f),
                             onClick = vm::openSeedbonus,
                         )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ProfileShortcut(
                             title = "Hit & run",
-                            subtitle = "Seed To Go",
+                            subtitle = "Seed To Go & zap",
                             modifier = Modifier.weight(1f),
                             onClick = vm::openHnr,
                         )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ProfileShortcut(
                             title = "Rules",
                             subtitle = "Saved offline",
                             modifier = Modifier.weight(1f),
                             onClick = { vm.openReference(com.torrentbd.app.Tbd.ReferenceKind.RULES) },
                         )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ProfileShortcut(
                             title = "FAQ",
                             subtitle = "Searchable",
                             modifier = Modifier.weight(1f),
                             onClick = { vm.openReference(com.torrentbd.app.Tbd.ReferenceKind.FAQ) },
                         )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ProfileShortcut(
                             title = "User classes",
                             subtitle = "Ranks & perks",

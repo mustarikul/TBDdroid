@@ -27,16 +27,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -67,6 +73,7 @@ import com.torrentbd.app.Tbd.MediaFilter
 import com.torrentbd.app.UiState
 import com.torrentbd.app.Watchlist
 import java.net.URLEncoder
+import kotlin.math.roundToInt
 
 // ---------------------------------------------------------------- shared cards
 
@@ -509,6 +516,17 @@ private fun MediaDetailContent(detail: MediaDetail, state: UiState, vm: MainView
             }
         }
 
+        if (detail.icId.isNotBlank()) {
+            item(key = "participate") {
+                MediaParticipateCard(
+                    detail = detail,
+                    state = state,
+                    vm = vm,
+                    modifier = Modifier.staggeredAppear(nextSlot()),
+                )
+            }
+        }
+
         if (detail.plot.isNotBlank()) {
             item(key = "plot") {
                 MediaDetailCard("Plot", nextSlot()) {
@@ -650,6 +668,148 @@ private fun MediaDetailContent(detail: MediaDetail, state: UiState, vm: MainView
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MediaParticipateCard(
+    detail: MediaDetail,
+    state: UiState,
+    vm: MainViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val busy = state.mediaBusy
+    var rating by remember(detail.id, detail.myRating) {
+        mutableFloatStateOf((detail.myRating ?: 50).coerceIn(10, 100).toFloat())
+    }
+    var selectedList by remember(detail.id) { mutableStateOf("") }
+    var newList by remember(detail.id) { mutableStateOf("") }
+    LaunchedEffect(detail.watchlists) {
+        if (selectedList.isNotBlank() && detail.watchlists.none { it.first == selectedList }) {
+            selectedList = ""
+        }
+    }
+    val shown = (rating / 10f).roundToInt().coerceIn(1, 10) * 10
+
+    Card(modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "Rate & watchlist",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = if (detail.myRating != null) {
+                    "Your site rating: $shown / 100"
+                } else {
+                    "Rate this title on TBD: $shown / 100"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Slider(
+                value = rating,
+                onValueChange = { rating = it },
+                valueRange = 10f..100f,
+                steps = 8,
+                enabled = busy.isBlank(),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (detail.myRating != null) {
+                        "Saved rating ${detail.myRating}. Move the slider to change it."
+                    } else {
+                        "10 = worst, 100 = best"
+                    },
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(
+                    onClick = { vm.rateMediaTitle(shown) },
+                    enabled = busy.isBlank(),
+                ) {
+                    if (busy == "media-rate:${detail.id}") {
+                        ExpressiveLoader(size = 14.dp, contained = false)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        when {
+                            busy == "media-rate:${detail.id}" -> "Saving..."
+                            detail.myRating != null -> "Update rating"
+                            else -> "Save rating"
+                        },
+                    )
+                }
+            }
+
+            HorizontalDivider(Modifier.padding(vertical = 2.dp))
+
+            Text(
+                text = "Add to watchlist",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            if (detail.watchlists.isNotEmpty()) {
+                Text(
+                    text = "Pick an existing watchlist, or type a new name below:",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(detail.watchlists, key = { it.first }) { (listId, name) ->
+                        FilterChip(
+                            selected = selectedList == listId,
+                            onClick = {
+                                selectedList = if (selectedList == listId) "" else listId
+                                if (selectedList.isNotBlank()) newList = ""
+                            },
+                            label = { Text(name) },
+                            enabled = busy.isBlank(),
+                        )
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = newList,
+                onValueChange = { value ->
+                    newList = value
+                    if (value.isNotBlank()) selectedList = ""
+                },
+                label = {
+                    Text(
+                        if (detail.watchlists.isEmpty()) "New watchlist name"
+                        else "Or create a new watchlist"
+                    )
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = busy.isBlank(),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "New watchlists are created private; manage them on the Watchlists screen.",
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = { vm.addMediaToWatchlist(detail.icId, selectedList, newList.trim()) },
+                    enabled = busy.isBlank() && (selectedList.isNotBlank() || newList.isNotBlank()),
+                ) {
+                    if (busy == "media-wl:${detail.id}") {
+                        ExpressiveLoader(size = 14.dp, contained = false)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(if (busy == "media-wl:${detail.id}") "Adding..." else "Add")
                 }
             }
         }
@@ -857,7 +1017,12 @@ fun FilmographyScreen(state: UiState, vm: MainViewModel) {
 
 @Composable
 fun WatchlistsScreen(state: UiState, vm: MainViewModel) {
+    val uri = LocalUriHandler.current
     val label = if (state.watchlistKind == Tbd.MediaKind.MOVIE) "Movie" else "TV Series"
+    var showCreate by remember { mutableStateOf(false) }
+    LaunchedEffect(state.watchlistVersion) {
+        if (state.watchlistVersion > 0) showCreate = false
+    }
     Column(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -872,7 +1037,7 @@ fun WatchlistsScreen(state: UiState, vm: MainViewModel) {
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "$label watchlists · read-only",
+                    text = "$label watchlists - create & manage",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -888,6 +1053,23 @@ fun WatchlistsScreen(state: UiState, vm: MainViewModel) {
                 onClick = { if (state.watchlistKind != Tbd.MediaKind.TV) vm.openWatchlists(Tbd.MediaKind.TV) },
                 label = { Text("TV") },
             )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = { showCreate = true },
+                enabled = !state.watchlistCreating,
+            ) { Text("New watchlist") }
+            Spacer(Modifier.weight(1f))
+            TextButton(
+                onClick = {
+                    runCatching { uri.openUri(Tbd.watchlistsUrl(state.watchlistKind)) }
+                },
+            ) { Text("Manage on site") }
         }
         when {
             state.watchlistsLoading && state.watchlists == null -> LoadingScreen("Loading watchlists…")
@@ -909,7 +1091,7 @@ fun WatchlistsScreen(state: UiState, vm: MainViewModel) {
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "No $label watchlists yet. Create one on the website and it will show up here.",
+                    text = "No $label watchlists yet. Tap New watchlist to create one.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -922,12 +1104,26 @@ fun WatchlistsScreen(state: UiState, vm: MainViewModel) {
             ) {
                 state.watchlists.orEmpty().forEachIndexed { listIndex, list ->
                     item(key = "wl-${listIndex}-${list.name}") {
-                        Text(
-                            text = "${list.name} (${list.items.size})",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${list.name} (${list.items.size})",
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (list.id.isNotBlank()) {
+                                TextButton(
+                                    onClick = {
+                                        runCatching {
+                                            uri.openUri("${Tbd.WATCHLISTS_PAGE}?module=show&id=${list.id}")
+                                        }
+                                    },
+                                ) { Text("Open on site") }
+                            }
+                        }
                     }
                     if (list.items.isEmpty()) {
                         item(key = "wl-empty-$listIndex") {
@@ -954,6 +1150,66 @@ fun WatchlistsScreen(state: UiState, vm: MainViewModel) {
                 }
             }
         }
+    }
+    if (showCreate) {
+        var name by remember { mutableStateOf("") }
+        var privacy by remember { mutableStateOf("private") }
+        AlertDialog(
+            onDismissRequest = { if (!state.watchlistCreating) showCreate = false },
+            title = { Text("New $label watchlist", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Create a watchlist for ${label.lowercase()} titles. Private lists are only visible to you; public lists can be seen by other members.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Watchlist name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !state.watchlistCreating,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = privacy == "private",
+                            onClick = { privacy = "private" },
+                            label = { Text("Private") },
+                            enabled = !state.watchlistCreating,
+                        )
+                        FilterChip(
+                            selected = privacy == "public",
+                            onClick = { privacy = "public" },
+                            label = { Text("Public") },
+                            enabled = !state.watchlistCreating,
+                        )
+                    }
+                    if (state.watchlistCreating) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ExpressiveLoader(size = 16.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Creating watchlist...",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { vm.createWatchlist(name.trim(), privacy) },
+                    enabled = name.isNotBlank() && !state.watchlistCreating,
+                ) { Text(if (state.watchlistCreating) "Creating..." else "Create") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showCreate = false },
+                    enabled = !state.watchlistCreating,
+                ) { Text("Cancel") }
+            },
+        )
     }
 }
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -18,7 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -26,6 +29,9 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -37,12 +43,18 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.torrentbd.app.ActivityInfo
@@ -53,9 +65,12 @@ import com.torrentbd.app.DownloadHistoryItem
 import com.torrentbd.app.HnrItem
 import com.torrentbd.app.MainViewModel
 import com.torrentbd.app.NotificationItem
+import com.torrentbd.app.RequestAction
+import com.torrentbd.app.RequestDetail
 import com.torrentbd.app.RequestItem
 import com.torrentbd.app.ReseedRequest
 import com.torrentbd.app.SeedRate
+import com.torrentbd.app.SeedbonusShopItem
 import com.torrentbd.app.Tbd
 import com.torrentbd.app.UiState
 
@@ -719,7 +734,28 @@ private fun NotificationCard(
 
 @Composable
 fun RequestsScreen(state: UiState, vm: MainViewModel) {
+    var showCreate by remember { mutableStateOf(false) }
+    LaunchedEffect(state.requestFormVersion) {
+        if (state.requestFormVersion > 0) showCreate = false
+    }
     Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Community requests",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Button(
+                onClick = {
+                    showCreate = true
+                    vm.loadRequestFormOptions()
+                },
+            ) { Text("New request") }
+        }
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -827,6 +863,158 @@ fun RequestsScreen(state: UiState, vm: MainViewModel) {
             }
         }
     }
+    if (showCreate) {
+        CreateRequestDialog(state, vm, onDismiss = { showCreate = false })
+    }
+}
+
+@Composable
+private fun CreateRequestDialog(state: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
+    val options = state.requestForm
+    var name by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("") }
+    var details by remember { mutableStateOf("") }
+    var bounty by remember { mutableStateOf("0") }
+    var expiry by remember { mutableStateOf("") }
+    val bountyValue = bounty.toIntOrNull()
+    val bountyError = when {
+        bounty.isBlank() -> "Enter a bounty between 0 and 50 GB."
+        bountyValue == null || bountyValue < 0 || bountyValue > 50 ->
+            "Bounty must be between 0 and 50 GB."
+        else -> null
+    }
+    val busy = state.requestActionBusy
+    val ready = !busy && options != null && name.isNotBlank() && category.isNotBlank() &&
+        details.isNotBlank() && bountyError == null
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("New request", fontWeight = FontWeight.SemiBold) },
+        text = {
+            if (options == null) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (state.requestFormLoading) {
+                        ExpressiveLoader(size = 28.dp)
+                        Text(
+                            text = "Loading request form options...",
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    } else {
+                        Text(
+                            text = state.error ?: "Could not load the request form options.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        OutlinedButton(
+                            onClick = { vm.loadRequestFormOptions(force = true) },
+                        ) { Text("Retry") }
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        label = { Text("Title") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !busy,
+                    )
+                    Text(
+                        text = "Category",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 150.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        options.categories.forEach { (value, label) ->
+                            FilterChip(
+                                selected = category == value,
+                                onClick = { category = value },
+                                label = {
+                                    Text(label, style = MaterialTheme.typography.labelSmall)
+                                },
+                                enabled = !busy,
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = details,
+                        onValueChange = { details = it },
+                        label = { Text("Details") },
+                        minLines = 3,
+                        maxLines = 6,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !busy,
+                    )
+                    OutlinedTextField(
+                        value = bounty,
+                        onValueChange = { value ->
+                            bounty = value.filter { it.isDigit() }.take(3)
+                        },
+                        label = { Text("Bounty in GB (0-50)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = bountyError != null,
+                        supportingText = bountyError?.let { { Text(it) } },
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !busy,
+                    )
+                    Text(
+                        text = "Bounty is the upload-credit reward (0-50 GB) offered to whoever fills the request.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "Expiry",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        options.expiry.forEach { (value, label) ->
+                            FilterChip(
+                                selected = expiry == value,
+                                onClick = { expiry = value },
+                                label = {
+                                    Text(label, style = MaterialTheme.typography.labelSmall)
+                                },
+                                enabled = !busy,
+                            )
+                        }
+                    }
+                    if (busy) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ExpressiveLoader(size = 16.dp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Creating request...",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { vm.createRequest(name, category, details, bounty, expiry) },
+                enabled = ready,
+            ) { Text(if (busy) "Creating..." else "Create request") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") }
+        },
+    )
 }
 
 @Composable
@@ -935,17 +1123,177 @@ fun RequestDetailScreen(state: UiState, vm: MainViewModel) {
                 }
             }
             item {
-                Text(
-                    text = "Voting and filling requests arrive in 0.12.0.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(6.dp))
+                RequestActionsCard(detail, state, vm)
+            }
+            item {
                 OutlinedButton(onClick = {
                     runCatching { uri.openUri(Tbd.requestDetailUrl(detail.id)) }
                 }) { Text("Open in browser") }
             }
         }
+    }
+}
+
+@Composable
+private fun RequestActionsCard(detail: RequestDetail, state: UiState, vm: MainViewModel) {
+    val busy = state.requestActionBusy
+    val voted = "reqvote:${detail.id}" in state.actionDone
+    val own = detail.requester.isNotBlank() &&
+        detail.requester.equals(state.profile?.username, ignoreCase = true)
+    var showFill by remember(detail.id) { mutableStateOf(false) }
+    var reasonAction by remember(detail.id) { mutableStateOf<RequestAction?>(null) }
+
+    Card(Modifier.fillMaxWidth().staggeredAppear(2)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionTitle("Participate")
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (detail.canVote) {
+                    Button(
+                        onClick = { vm.requestAction(RequestAction.VOTE) },
+                        enabled = !busy && !voted,
+                    ) {
+                        if (busy && !voted) {
+                            ExpressiveLoader(size = 14.dp, contained = false)
+                            Spacer(Modifier.width(6.dp))
+                        }
+                        Text(
+                            when {
+                                voted -> "Voted"
+                                busy -> "Voting..."
+                                else -> "Vote +1"
+                            },
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "Voting is not available for this request.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (detail.canFill) {
+                    OutlinedButton(
+                        onClick = { showFill = true },
+                        enabled = !busy,
+                    ) { Text("Fill request") }
+                }
+            }
+            if (own && (detail.hasDelete || detail.hasDiscard || detail.hasReset)) {
+                Text(
+                    text = "This is your request. These actions cannot be undone.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (detail.hasDiscard) {
+                        OutlinedButton(
+                            onClick = { reasonAction = RequestAction.DISCARD },
+                            enabled = !busy,
+                        ) { Text("Discard") }
+                    }
+                    if (detail.hasReset) {
+                        OutlinedButton(
+                            onClick = { reasonAction = RequestAction.RESET },
+                            enabled = !busy,
+                        ) { Text("Reset") }
+                    }
+                    if (detail.hasDelete) {
+                        OutlinedButton(
+                            onClick = { reasonAction = RequestAction.DELETE },
+                            enabled = !busy,
+                        ) { Text("Delete") }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showFill) {
+        var url by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { if (!busy) showFill = false },
+            title = { Text("Fill request", fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Paste the link to the torrent that fills this request. The request owner and staff will see it.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        label = { Text("Torrent URL or link") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !busy,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val link = url.trim()
+                        showFill = false
+                        vm.requestAction(RequestAction.FILL, fillUrl = link)
+                    },
+                    enabled = url.isNotBlank() && !busy,
+                ) { Text("Fill request") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFill = false }, enabled = !busy) { Text("Cancel") }
+            },
+        )
+    }
+
+    reasonAction?.let { action ->
+        var reason by remember(action) { mutableStateOf("") }
+        val title = when (action) {
+            RequestAction.DELETE -> "Delete request"
+            RequestAction.DISCARD -> "Discard request"
+            RequestAction.RESET -> "Reset request"
+            else -> "Request action"
+        }
+        AlertDialog(
+            onDismissRequest = { if (!busy) reasonAction = null },
+            title = { Text(title, fontWeight = FontWeight.SemiBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "$title cannot be undone. Your reason is shown to the requester and staff.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedTextField(
+                        value = reason,
+                        onValueChange = { reason = it },
+                        label = { Text("Reason") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !busy,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val text = reason.trim()
+                        reasonAction = null
+                        vm.requestAction(action, reason = text)
+                    },
+                    enabled = reason.isNotBlank() && !busy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text(title) }
+            },
+            dismissButton = {
+                TextButton(onClick = { reasonAction = null }, enabled = !busy) { Text("Cancel") }
+            },
+        )
     }
 }
 
@@ -1033,6 +1381,8 @@ private fun ReseedCard(item: ReseedRequest, vm: MainViewModel, modifier: Modifie
 
 @Composable
 fun SeedbonusScreen(state: UiState, vm: MainViewModel) {
+    val uri = LocalUriHandler.current
+    var redeemTarget by remember { mutableStateOf<SeedbonusShopItem?>(null) }
     val info = state.seedbonusInfo
     when {
         info == null && state.seedbonusLoading -> LoadingScreen("Loading Seedbonus…")
@@ -1100,6 +1450,8 @@ fun SeedbonusScreen(state: UiState, vm: MainViewModel) {
                 }
             } else {
                 itemsIndexed(info.shop, key = { _, item -> "shop-${item.name}-${item.cost}" }) { index, item ->
+                    val key = item.name + "|" + item.cost
+                    val redeeming = state.seedbonusBusy == key
                     Card(Modifier.staggeredAppear(index + 2)) {
                         Column(Modifier.fillMaxWidth().padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1122,6 +1474,32 @@ fun SeedbonusScreen(state: UiState, vm: MainViewModel) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
+                            Spacer(Modifier.height(8.dp))
+                            if (item.redeemable) {
+                                Button(
+                                    onClick = { redeemTarget = item },
+                                    enabled = state.seedbonusBusy.isBlank(),
+                                ) {
+                                    if (redeeming) {
+                                        ExpressiveLoader(size = 14.dp, contained = false)
+                                        Spacer(Modifier.width(6.dp))
+                                    }
+                                    Text(if (redeeming) "Redeeming..." else "Redeem")
+                                }
+                            } else {
+                                Text(
+                                    text = item.note.ifBlank {
+                                        "Read-only here - redeem this item on the website."
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                TextButton(
+                                    onClick = {
+                                        runCatching { uri.openUri(Tbd.SEEDBONUS_PAGE) }
+                                    },
+                                ) { Text("Open shop in browser") }
+                            }
                         }
                     }
                 }
@@ -1129,12 +1507,34 @@ fun SeedbonusScreen(state: UiState, vm: MainViewModel) {
 
             item {
                 Text(
-                    text = "Redemption in the shop arrives in 0.12.0 — this screen is read-only.",
+                    text = "Every redemption asks for confirmation first, shows its cost and consequence, sends the exact form fields the site provides, then shows the result and refreshes your balance.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
+    }
+    redeemTarget?.let { item ->
+        val busy = state.seedbonusBusy == item.name + "|" + item.cost
+        val message = buildString {
+            append("Cost: ").append(item.cost.ifBlank { "the listed amount" })
+                .append(" Seedbonus, deducted from your balance.")
+            if (item.description.isNotBlank()) append("\n\n").append(item.description)
+            if (item.confirmText.isNotBlank()) append("\n\n").append(item.confirmText)
+            append("\n\nThis spends Seedbonus and cannot be undone.")
+        }
+        ConfirmActionDialog(
+            title = "Redeem ${item.name}",
+            message = message,
+            confirmLabel = "Redeem for ${item.cost.ifBlank { "?" }} SB",
+            onConfirm = {
+                redeemTarget = null
+                vm.redeemShopItem(item)
+            },
+            onDismiss = { if (!busy) redeemTarget = null },
+            busy = busy,
+            destructive = true,
+        )
     }
 }
 
@@ -1327,12 +1727,12 @@ fun HnrScreen(state: UiState, vm: MainViewModel) {
                 }
             } else {
                 itemsIndexed(page.items, key = { _, item -> "hnr-${item.torrentId}" }) { index, item ->
-                    HnrCard(item = item, vm = vm, modifier = Modifier.staggeredAppear(index + 1))
+                    HnrCard(item = item, state = state, vm = vm, modifier = Modifier.staggeredAppear(index + 1))
                 }
             }
             item {
                 Text(
-                    text = "Zapping hit & runs arrives in 0.12.0 — this screen is read-only.",
+                    text = "Zaps spend Seedbonus or one Seed To Go coupon after a confirmation that shows the exact cost; the site's listing is re-checked afterwards to confirm the hit & run is gone.",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1342,17 +1742,20 @@ fun HnrScreen(state: UiState, vm: MainViewModel) {
 }
 
 @Composable
-private fun HnrCard(item: HnrItem, vm: MainViewModel, modifier: Modifier = Modifier) {
-    Card(
-        modifier
-            .fillMaxWidth()
-            .bouncyClickable { vm.openTorrent(item.torrentId) },
-    ) {
+private fun HnrCard(item: HnrItem, state: UiState, vm: MainViewModel, modifier: Modifier = Modifier) {
+    val busy = state.hnrBusy
+    val busySb = busy == item.torrentId + ":sb"
+    val busyCoupon = busy == item.torrentId + ":coupon"
+    var confirm by remember(item.torrentId) { mutableStateOf("") }
+
+    Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(12.dp)) {
             Text(
                 text = item.title,
+                modifier = Modifier.clickable { vm.openTorrent(item.torrentId) },
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1369,6 +1772,74 @@ private fun HnrCard(item: HnrItem, vm: MainViewModel, modifier: Modifier = Modif
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Spacer(Modifier.height(8.dp))
+            if (item.zapCost.isNotBlank() || item.canZapCoupon) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (item.zapCost.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { confirm = "sb" },
+                            enabled = busy.isBlank(),
+                        ) {
+                            if (busySb) {
+                                ExpressiveLoader(size = 14.dp, contained = false)
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(if (busySb) "Zapping..." else "Zap for ${item.zapCost} SB")
+                        }
+                    }
+                    if (item.canZapCoupon) {
+                        OutlinedButton(
+                            onClick = { confirm = "coupon" },
+                            enabled = busy.isBlank(),
+                        ) {
+                            if (busyCoupon) {
+                                ExpressiveLoader(size = 14.dp, contained = false)
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            Text(if (busyCoupon) "Zapping..." else "Zap with coupon")
+                        }
+                    }
+                }
+            }
+            if (item.zapCost.isBlank()) {
+                Text(
+                    text = "Seedbonus zap cost was not shown for this item, so only a coupon zap is offered.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
+    }
+
+    if (confirm == "sb" && item.zapCost.isNotBlank()) {
+        ConfirmActionDialog(
+            title = "Zap hit & run",
+            message = "This clears the hit & run on \"${item.title}\" for ${item.zapCost} Seedbonus. The cost is deducted from your balance, and per site rules the cost of your next zap increases by 50%. This cannot be undone.",
+            confirmLabel = "Zap for ${item.zapCost} SB",
+            onConfirm = {
+                confirm = ""
+                vm.zapHnr(item, coupon = false)
+            },
+            onDismiss = { if (busy.isBlank()) confirm = "" },
+            busy = busySb,
+            destructive = true,
+        )
+    }
+    if (confirm == "coupon" && item.canZapCoupon) {
+        ConfirmActionDialog(
+            title = "Zap with coupon",
+            message = "This clears the hit & run on \"${item.title}\" using one Seed To Go FL token as a coupon. One coupon is consumed and cannot be recovered.",
+            confirmLabel = "Use coupon",
+            onConfirm = {
+                confirm = ""
+                vm.zapHnr(item, coupon = true)
+            },
+            onDismiss = { if (busy.isBlank()) confirm = "" },
+            busy = busyCoupon,
+            destructive = true,
+        )
     }
 }
