@@ -3,6 +3,7 @@
     <string name="app_name">TBDdroid</string>
 
     <string name="nav_exclusives">এক্সক্লুসিভ</string>
+    <string name="exclusive_badge">এক্সক্লুসিভ</string>
     <string name="nav_torrents">টররেন্ট</string>
     <string name="nav_search">খুঁজুন</string>
     <string name="nav_forums">ফোরাম</string>
