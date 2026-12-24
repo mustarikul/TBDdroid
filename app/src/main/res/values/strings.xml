@@ -3,6 +3,7 @@
     <string name="app_name">TBDdroid</string>
 
     <string name="nav_exclusives">Exclusives</string>
+    <string name="exclusive_badge">EXCLUSIVE</string>
     <string name="nav_torrents">Torrents</string>
     <string name="nav_search">Search</string>
     <string name="nav_forums">Forums</string>
