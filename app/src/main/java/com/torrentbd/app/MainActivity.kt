@@ -165,7 +165,10 @@ import com.torrentbd.app.ui.UpdateNotice
 import com.torrentbd.app.ui.UserClassesScreen
 import com.torrentbd.app.ui.WatchlistsScreen
 import com.torrentbd.app.ui.bouncyClickable
+import com.torrentbd.app.ui.confirmHaptic
+import com.torrentbd.app.ui.detentHaptic
 import com.torrentbd.app.ui.rememberReducedMotion
+import com.torrentbd.app.ui.tickHaptic
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
