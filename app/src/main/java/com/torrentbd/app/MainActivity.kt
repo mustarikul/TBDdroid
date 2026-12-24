@@ -22,32 +22,48 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -92,10 +108,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -135,6 +155,9 @@ import com.torrentbd.app.ui.RequestsScreen
 import com.torrentbd.app.ui.ReseedScreen
 import com.torrentbd.app.ui.SeedbonusScreen
 import com.torrentbd.app.ui.SettingsScreen
+import com.torrentbd.app.ui.TbdHeroShape
+import com.torrentbd.app.ui.TbdMotion
+import com.torrentbd.app.ui.TbdPillShape
 import com.torrentbd.app.ui.TbdTheme
 import com.torrentbd.app.ui.TeamsScreen
 import com.torrentbd.app.ui.TorrentDetailScreen
@@ -474,47 +497,75 @@ private fun LockScreen(state: UiState, vm: MainViewModel) {
         if (state.appLockEnabled) unlock()
     }
 
+    val view = LocalView.current
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(28.dp),
-            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+            verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(
-                imageVector = Icons.Default.Lock,
-                contentDescription = stringResource(R.string.lock_icon_description),
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(56.dp),
-            )
-            androidx.compose.foundation.layout.Spacer(Modifier.height(16.dp))
+            Surface(
+                shape = TbdHeroShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                tonalElevation = 2.dp,
+                modifier = Modifier.size(108.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = stringResource(R.string.lock_icon_description),
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(48.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(22.dp))
             Text(
                 text = stringResource(R.string.lock_title),
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.semantics { heading() },
             )
-            androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = stringResource(R.string.lock_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             state.appLockError?.let { message ->
-                androidx.compose.foundation.layout.Spacer(Modifier.height(10.dp))
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    shape = RoundedCornerShape(18.dp),
+                ) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
             }
-            androidx.compose.foundation.layout.Spacer(Modifier.height(20.dp))
-            Button(onClick = { unlock() }) {
+            Spacer(Modifier.height(22.dp))
+            Button(
+                onClick = {
+                    view.confirmHaptic()
+                    unlock()
+                },
+                modifier = Modifier.heightIn(min = 52.dp),
+            ) {
                 Text(stringResource(R.string.lock_unlock))
             }
-            androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
-            TextButton(onClick = vm::signOut) {
+            Spacer(Modifier.height(6.dp))
+            TextButton(
+                onClick = {
+                    view.tickHaptic()
+                    vm.signOut()
+                },
+            ) {
                 Text(stringResource(R.string.lock_sign_out))
             }
         }
@@ -674,19 +725,30 @@ private fun SignedInApp(
                     )
                 }
                 if (widePane) {
-                    Box(Modifier.weight(0.58f).fillMaxSize()) {
-                        chain.forEachIndexed { index, layerRoute ->
-                            val isTop = index == chain.lastIndex
-                            key("pane-" + routeKey(layerRoute)) {
-                                DetailLayer(
-                                    route = layerRoute,
-                                    state = state,
-                                    vm = vm,
-                                    reduced = reduced,
-                                    saveableStates = saveableStates,
-                                    paneMode = true,
-                                    cardProgress = { 0f },
-                                )
+                    Surface(
+                        modifier = Modifier
+                            .weight(0.58f)
+                            .fillMaxSize()
+                            .padding(start = 6.dp, top = 4.dp, bottom = 4.dp),
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        tonalElevation = 1.dp,
+                        shadowElevation = 2.dp,
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            chain.forEachIndexed { index, layerRoute ->
+                                val isTop = index == chain.lastIndex
+                                key("pane-" + routeKey(layerRoute)) {
+                                    DetailLayer(
+                                        route = layerRoute,
+                                        state = state,
+                                        vm = vm,
+                                        reduced = reduced,
+                                        saveableStates = saveableStates,
+                                        paneMode = true,
+                                        cardProgress = { 0f },
+                                    )
+                                }
                             }
                         }
                     }
@@ -730,7 +792,7 @@ private fun SignedInApp(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(top = 60.dp),
+                    .padding(top = 68.dp),
             )
         }
     }
@@ -747,6 +809,7 @@ private fun TabLayer(
 ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TbdTopBar(
                 showBack = false,
@@ -762,25 +825,11 @@ private fun TabLayer(
             )
         },
         bottomBar = {
-            NavigationBar {
-                TABS.forEachIndexed { index, tab ->
-                    val label = stringResource(tab.labelRes)
-                    NavigationBarItem(
-                        selected = state.tab == index,
-                        onClick = { vm.selectTab(index) },
-                        icon = { Icon(tab.icon, contentDescription = label) },
-                        label = if (compact) null else {
-                            { Text(label) }
-                        },
-                        alwaysShowLabel = !compact,
-                        colors = NavigationBarItemDefaults.colors(
-                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                            selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                        ),
-                    )
-                }
-            }
+            ExpressiveBottomBar(
+                selected = state.tab,
+                compact = compact,
+                onSelect = vm::selectTab,
+            )
         },
     ) { padding ->
         Box(Modifier.padding(padding).fillMaxSize()) {
@@ -790,27 +839,33 @@ private fun TabLayer(
                 modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
                     if (reduced) {
-                        EnterTransition.None togetherWith ExitTransition.None
+                        fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                     } else {
                         val forward = targetState > initialState
                         val enter = slideInHorizontally(
-                            animationSpec = spring(
-                                dampingRatio = 0.86f,
+                            animationSpec = TbdMotion.expressiveSpatial(
+                                dampingRatio = 0.68f,
                                 stiffness = Spring.StiffnessMediumLow,
                             ),
                             initialOffsetX = { width ->
-                                if (forward) width / 8 else -width / 8
+                                if (forward) width / 7 else -width / 7
                             },
-                        ) + fadeIn(tween(200))
+                        ) + fadeIn(tween(TbdMotion.DEFAULT_MS)) + scaleIn(
+                            animationSpec = TbdMotion.expressiveSpatial(),
+                            initialScale = 0.97f,
+                        )
                         val exit = slideOutHorizontally(
                             animationSpec = tween(
-                                durationMillis = 200,
+                                durationMillis = TbdMotion.DEFAULT_MS,
                                 easing = FastOutSlowInEasing,
                             ),
                             targetOffsetX = { width ->
-                                if (forward) -width / 18 else width / 18
+                                if (forward) -width / 20 else width / 20
                             },
-                        ) + fadeOut(tween(150))
+                        ) + fadeOut(tween(TbdMotion.FAST_MS)) + scaleOut(
+                            animationSpec = tween(TbdMotion.FAST_MS),
+                            targetScale = 0.98f,
+                        )
                         enter togetherWith exit
                     }
                 },
@@ -844,14 +899,20 @@ private fun DetailLayer(
     visible.targetState = true
     val enter = when {
         reduced -> EnterTransition.None
-        paneMode -> fadeIn(tween(180))
+        paneMode -> fadeIn(tween(TbdMotion.DEFAULT_MS)) + scaleIn(
+            animationSpec = TbdMotion.expressiveSpatial(),
+            initialScale = 0.98f,
+        )
         else -> slideInHorizontally(
-            animationSpec = spring(
-                dampingRatio = 0.86f,
+            animationSpec = TbdMotion.expressiveSpatial(
+                dampingRatio = 0.72f,
                 stiffness = Spring.StiffnessMediumLow,
             ),
-            initialOffsetX = { width -> width / 8 },
-        ) + fadeIn(tween(200))
+            initialOffsetX = { width -> width / 7 },
+        ) + fadeIn(tween(TbdMotion.DEFAULT_MS)) + scaleIn(
+            animationSpec = TbdMotion.expressiveSpatial(),
+            initialScale = 0.97f,
+        )
     }
     AnimatedVisibility(
         visibleState = visible,
@@ -861,6 +922,11 @@ private fun DetailLayer(
     ) {
         saveableStates.SaveableStateProvider(routeKey(route)) {
             Scaffold(
+                containerColor = if (paneMode) {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                } else {
+                    MaterialTheme.colorScheme.background
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
@@ -871,7 +937,7 @@ private fun DetailLayer(
                         // Slide the whole card clear to the right as the finger moves, so
                         // the live previous page underneath is genuinely revealed.
                         translationX = progress * size.width
-                        shape = RoundedCornerShape((progress * 28f).dp)
+                        shape = RoundedCornerShape((progress * 32f).dp)
                         clip = true
                         shadowElevation = progress * 18.dp.toPx()
                     },
@@ -965,10 +1031,161 @@ private fun OverlayContent(overlay: Overlay, state: UiState, vm: MainViewModel) 
 }
 
 /**
- * The app header. The logo is centred against the full screen width, not the space
- * left over between the back button and the profile bubble, so showing or hiding
- * actions never shifts it. The surface is drawn behind the transparent status bar so
- * the status bar and header read as one surface.
+ * M3 Expressive floating navigation bar. It lives in a tonal rounded container inset
+ * from the screen edges, and the selected tab grows into an inline icon + label pill
+ * while the others stay compact icons. The pill colour, width and label animate with
+ * expressive springs; a tick and a small press dip confirm each switch. On a two-pane
+ * layout it collapses to five equal icon targets so it fits the narrow list column.
+ */
+@Composable
+private fun ExpressiveBottomBar(
+    selected: Int,
+    compact: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    val reduced = rememberReducedMotion()
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp),
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 3.dp,
+        shadowElevation = 6.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp)
+                .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TABS.forEachIndexed { index, tab ->
+                val isSelected = selected == index
+                val weight by animateFloatAsState(
+                    targetValue = if (isSelected && !compact) 1.62f else 1f,
+                    animationSpec = if (reduced) snap() else TbdMotion.expressiveSpatial(
+                        dampingRatio = 0.7f,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                    label = "navSlotWeight",
+                )
+                ExpressiveNavItem(
+                    tab = tab,
+                    selected = isSelected,
+                    compact = compact,
+                    modifier = Modifier.weight(weight),
+                    onClick = { onSelect(index) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveNavItem(
+    tab: Tab,
+    selected: Boolean,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val reduced = rememberReducedMotion()
+    val view = LocalView.current
+    val scheme = MaterialTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && !reduced) 0.93f else 1f,
+        animationSpec = if (reduced) snap() else TbdMotion.expressiveSpatialFast(),
+        label = "navPress",
+    )
+    val container by animateColorAsState(
+        targetValue = if (selected) scheme.primaryContainer else Color.Transparent,
+        animationSpec = if (reduced) snap() else TbdMotion.effects(),
+        label = "navContainer",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        animationSpec = if (reduced) snap() else TbdMotion.effects(),
+        label = "navContent",
+    )
+    val label = stringResource(tab.labelRes)
+    Box(
+        modifier = modifier
+            .fillMaxHeight()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(22.dp))
+            .background(container)
+            .selectable(
+                selected = selected,
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                role = Role.Tab,
+                onClick = {
+                    if (selected) view.tickHaptic() else view.detentHaptic()
+                    onClick()
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = tab.icon,
+                contentDescription = if (selected && !compact) null else label,
+                tint = contentColor,
+                modifier = Modifier.size(24.dp),
+            )
+            AnimatedVisibility(
+                visible = selected && !compact,
+                enter = if (reduced) {
+                    EnterTransition.None
+                } else {
+                    fadeIn(tween(TbdMotion.FAST_MS)) + expandHorizontally(
+                        animationSpec = TbdMotion.standardSpatial(),
+                        expandFrom = Alignment.Start,
+                    )
+                },
+                exit = if (reduced) {
+                    ExitTransition.None
+                } else {
+                    fadeOut(tween(120)) + shrinkHorizontally(
+                        animationSpec = tween(160, easing = FastOutSlowInEasing),
+                        shrinkTowards = Alignment.Start,
+                    )
+                },
+            ) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = contentColor,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The app header. It is a tonal sheet with generous rounded bottom corners that draws
+ * behind the transparent status bar, so the status bar and header read as one surface.
+ * The logo is centred against the full screen width, not the space left over between
+ * the back button and the profile bubble, so showing or hiding actions never shifts it.
  */
 @Composable
 private fun TbdTopBar(
@@ -977,87 +1194,152 @@ private fun TbdTopBar(
     onBack: () -> Unit,
     profile: @Composable () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .height(60.dp),
+    val view = LocalView.current
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(bottomStart = 26.dp, bottomEnd = 26.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 2.dp,
+        shadowElevation = 2.dp,
     ) {
-        Image(
-            painter = painterResource(R.drawable.tbd_banner),
-            contentDescription = "TorrentBD",
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .align(Alignment.Center)
-                .height(28.dp),
-        )
-        AnimatedVisibility(
-            visible = showBack,
-            enter = scaleIn(
-                animationSpec = spring(
-                    dampingRatio = 0.65f,
-                    stiffness = Spring.StiffnessMediumLow,
-                ),
-                initialScale = 0.7f,
-            ) + fadeIn(tween(if (reduced) 0 else 140)),
-            exit = scaleOut(
-                animationSpec = tween(if (reduced) 0 else 120),
-                targetScale = 0.7f,
-            ) + fadeOut(tween(if (reduced) 0 else 100)),
-            modifier = Modifier.align(Alignment.CenterStart),
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
-                )
-            }
-        }
         Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 6.dp),
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .height(64.dp)
+                .padding(horizontal = 8.dp),
         ) {
-            profile()
+            Image(
+                painter = painterResource(R.drawable.tbd_banner),
+                contentDescription = "TorrentBD",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .height(28.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 5.dp)
+                    .width(28.dp)
+                    .height(3.dp)
+                    .clip(TbdPillShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+            )
+            AnimatedVisibility(
+                visible = showBack,
+                enter = if (reduced) {
+                    EnterTransition.None
+                } else {
+                    scaleIn(
+                        animationSpec = TbdMotion.expressiveSpatial(),
+                        initialScale = 0.7f,
+                    ) + fadeIn(tween(TbdMotion.FAST_MS))
+                },
+                exit = if (reduced) {
+                    ExitTransition.None
+                } else {
+                    scaleOut(
+                        animationSpec = TbdMotion.effects<Float>(),
+                        targetScale = 0.7f,
+                    ) + fadeOut(tween(120))
+                },
+                modifier = Modifier.align(Alignment.CenterStart),
+            ) {
+                IconButton(
+                    onClick = {
+                        view.detentHaptic()
+                        onBack()
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier.align(Alignment.CenterEnd),
+            ) {
+                profile()
+            }
         }
     }
 }
 
-/** The round profile shortcut in the top-right corner of the app bar. */
+/** The round contained profile shortcut in the top-right corner of the app bar. */
 @Composable
 private fun ProfileBubble(state: UiState, selected: Boolean, onClick: () -> Unit) {
     val reduced = rememberReducedMotion()
+    val scheme = MaterialTheme.colorScheme
+    val container by animateColorAsState(
+        targetValue = if (selected) scheme.primaryContainer else scheme.surfaceContainerHigh,
+        animationSpec = if (reduced) snap() else TbdMotion.effects(),
+        label = "profileContainer",
+    )
     val ring by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
-        animationSpec = tween(if (reduced) 0 else 220),
+        targetValue = if (selected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.65f),
+        animationSpec = if (reduced) snap() else TbdMotion.effects(),
         label = "profileRing",
     )
     val avatarUrl = state.profile?.avatarUrl.orEmpty()
-    Box(modifier = Modifier.padding(end = 6.dp).size(40.dp)) {
+    Box(
+        modifier = Modifier
+            .padding(end = 2.dp)
+            .size(48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(CircleShape)
+                .background(container)
                 .border(2.dp, ring, CircleShape)
                 .bouncyClickable(onClick = onClick)
-                .padding(3.dp),
+                .padding(6.dp),
             contentAlignment = Alignment.Center,
         ) {
-            ProfileAvatar(url = avatarUrl, size = 32)
+            ProfileAvatar(url = avatarUrl, size = 30)
         }
-        if (state.unreadCount > 0) {
+        AnimatedVisibility(
+            visible = state.unreadCount > 0,
+            enter = if (reduced) {
+                EnterTransition.None
+            } else {
+                scaleIn(
+                    animationSpec = TbdMotion.expressiveSpatial(),
+                    initialScale = 0.5f,
+                ) + fadeIn(tween(TbdMotion.FAST_MS))
+            },
+            exit = if (reduced) {
+                ExitTransition.None
+            } else {
+                scaleOut(
+                    animationSpec = TbdMotion.standardSpatial(),
+                    targetScale = 0.5f,
+                ) + fadeOut(tween(120))
+            },
+            modifier = Modifier.align(Alignment.TopEnd),
+        ) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .background(MaterialTheme.colorScheme.error, CircleShape)
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                    .padding(top = 2.dp, end = 1.dp)
+                    .background(scheme.error, TbdPillShape)
+                    .border(2.dp, scheme.surfaceContainerLow, TbdPillShape)
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = if (state.unreadCount > 99) "99+" else state.unreadCount.toString(),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onError,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onError,
                 )
             }
         }
