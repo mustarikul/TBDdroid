@@ -8,7 +8,7 @@ notifications, community requests, Seedbonus shop redemptions and H&R zaps, a re
 (Rules, FAQ, user classes, teams), a daily update check, and downloading **only** the
 `.torrent` file. No swarm, no seeding, no content downloads.
 
-Version 0.12.0 “Participate” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
+Version 0.14.0 “Expressive” · application ID `com.torrentbd.app` · minSdk 26 · targetSdk 34.
 
 0.12.0 “Participate” adds user-initiated write actions, each confirmed first when it costs
 Seedbonus or cannot be undone: bookmark / thank / rep / gift Seedbonus / report / reseed
@@ -24,6 +24,26 @@ sending, shows the site's own rejection message, and reports the result in a not
 Endpoints that could not be verified stay read-only with a browser link: the FL-token form,
 shop trades that need free-text input, forum per-topic display preferences and the shoutbox.
 The version code moves to 17 (0.11.5 shipped as 16) so the update installs over 0.11.5.
+
+0.14.0 "Expressive" is a Material 3 Expressive redesign of the whole interface, built with the
+stable Compose APIs already on the 2024.06 BOM. The theme gains a complete tonal palette
+(every surface container role, inverse surfaces, outline variant and scrim, with teal primary,
+sage secondary and a warm coral tertiary accent), a larger shape scale plus pill, asymmetric
+hero and nested-card shapes, heavier display/headline/title/action typography, and an AMOLED
+mode that darkens every surface container even when dynamic colour is on. Motion is now driven
+by shared tokens: bouncier expressive spatial springs for navigation, cards, tabs and page
+entrances, and critically damped effects springs for colour and alpha. The shell has a floating
+tonal bottom navigation bar with an animated selected icon-and-label pill, rounded tonal top
+bar with circular back button, animated profile ring and badge, a contained detail pane in
+tablet two-pane mode, and floating tonal notice banners with confirm/reject haptics. Home gets a
+segmented Torrents/Movies/TV switch, haptic filter chips, rounded search fields, an animated
+filter panel, tonal counters and icon empty states. Exclusives, Profile, Settings, Forums,
+Torrent detail and media detail use new contained hero headers and tonal cards; the shared
+torrent result card adds an accent bar, pill badges and a haptic download action. Haptics gain
+a wider vocabulary (selection tick, segment toggle, detent, threshold, confirm, reject, long
+press) that still obeys the system Touch feedback setting. Every new animation respects reduced
+motion, headings and 48dp targets are preserved, and the new EXCLUSIVE badge string is translated
+in both English and Bengali. Version code moves to 19 so 0.14.0 installs over 0.13.0.
 
 0.13.0 "Polish" is a platform, reliability and accessibility pass. It adds an in-app
 download manager that saves `.torrent` files to `Download/TBDdroid` (MediaStore on
