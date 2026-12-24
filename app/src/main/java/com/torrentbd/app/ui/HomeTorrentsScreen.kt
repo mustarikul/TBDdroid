@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -31,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,6 +46,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
@@ -97,29 +100,12 @@ fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
                 }
                 .background(MaterialTheme.colorScheme.background),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FilterChip(
-                    selected = state.hubTab == 0,
-                    onClick = { vm.selectHubTab(0) },
-                    label = { Text("Torrents") },
-                )
-                FilterChip(
-                    selected = state.hubTab == 1,
-                    onClick = { vm.selectHubTab(1) },
-                    label = { Text("Movies") },
-                )
-                FilterChip(
-                    selected = state.hubTab == 2,
-                    onClick = { vm.selectHubTab(2) },
-                    label = { Text("TV") },
-                )
-            }
+            TbdSegmentedControl(
+                options = listOf("Torrents", "Movies", "TV"),
+                selectedIndex = state.hubTab,
+                onSelect = vm::selectHubTab,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
 
             if (state.hubTab == 0) {
                 TorrentsHubHeader(state, vm)
@@ -130,6 +116,7 @@ fun HomeTorrentsScreen(state: UiState, vm: MainViewModel) {
 
 @Composable
 private fun TorrentsHubHeader(state: UiState, vm: MainViewModel) {
+    val view = LocalView.current
     Column {
         LazyRow(
             contentPadding = PaddingValues(horizontal = 12.dp),
@@ -138,7 +125,10 @@ private fun TorrentsHubHeader(state: UiState, vm: MainViewModel) {
             items(Tbd.HomeFilter.values().toList()) { filter ->
                 FilterChip(
                     selected = state.homeFilter == filter,
-                    onClick = { vm.setHomeFilter(filter) },
+                    onClick = {
+                        view.toggleHaptic()
+                        vm.setHomeFilter(filter)
+                    },
                     label = { Text(filter.label) },
                 )
             }
@@ -153,14 +143,20 @@ private fun TorrentsHubHeader(state: UiState, vm: MainViewModel) {
             item {
                 FilterChip(
                     selected = state.homeCategories.isEmpty(),
-                    onClick = { vm.setHomeCategory("") },
+                    onClick = {
+                        view.toggleHaptic()
+                        vm.setHomeCategory("")
+                    },
                     label = { Text("All categories") },
                 )
             }
             items(Tbd.HOME_CATEGORIES) { category ->
                 FilterChip(
                     selected = category in state.homeCategories,
-                    onClick = { vm.setHomeCategory(category) },
+                    onClick = {
+                        view.toggleHaptic()
+                        vm.setHomeCategory(category)
+                    },
                     label = { Text(category) },
                 )
             }
@@ -177,17 +173,26 @@ private fun TorrentsHubHeader(state: UiState, vm: MainViewModel) {
         ) {
             FilterChip(
                 selected = state.homeFreeleech,
-                onClick = vm::toggleHomeFreeleech,
+                onClick = {
+                    view.toggleHaptic()
+                    vm.toggleHomeFreeleech()
+                },
                 label = { Text("Freeleech") },
             )
             FilterChip(
                 selected = state.homeInternal,
-                onClick = vm::toggleHomeInternal,
+                onClick = {
+                    view.toggleHaptic()
+                    vm.toggleHomeInternal()
+                },
                 label = { Text("Internal") },
             )
             FilterChip(
                 selected = state.homeActive,
-                onClick = vm::toggleHomeActive,
+                onClick = {
+                    view.toggleHaptic()
+                    vm.toggleHomeActive()
+                },
                 label = { Text("Active") },
             )
         }
@@ -197,10 +202,16 @@ private fun TorrentsHubHeader(state: UiState, vm: MainViewModel) {
             onValueChange = vm::setHomeQuery,
             placeholder = { Text("Filter by name") },
             singleLine = true,
+            shape = RoundedCornerShape(24.dp),
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
             trailingIcon = {
                 if (state.homeQuery.isNotBlank()) {
-                    IconButton(onClick = { vm.setHomeQuery("") }) {
+                    IconButton(
+                        onClick = {
+                            view.tickHaptic()
+                            vm.setHomeQuery("")
+                        },
+                    ) {
                         Icon(Icons.Default.Clear, contentDescription = "Clear name filter")
                     }
                 }
@@ -224,7 +235,7 @@ private fun TorrentsHubHeader(state: UiState, vm: MainViewModel) {
                     state.homeCategories.takeIf { it.isNotEmpty() }
                         ?.joinToString(", "),
                 ).joinToString("  ·  "),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
@@ -232,7 +243,12 @@ private fun TorrentsHubHeader(state: UiState, vm: MainViewModel) {
                 state.homeFreeleech || state.homeInternal || state.homeActive ||
                 state.homeFilter != Tbd.HomeFilter.ALL
             ) {
-                TextButton(onClick = vm::clearHomeFilters) { Text("Clear all") }
+                TextButton(
+                    onClick = {
+                        view.tickHaptic()
+                        vm.clearHomeFilters()
+                    },
+                ) { Text("Clear all") }
             }
         }
 
@@ -247,6 +263,7 @@ private fun TorrentsHub(
     listState: LazyListState,
     headerHeight: Dp,
 ) {
+    val view = LocalView.current
     when {
         state.homeLoading && state.homeTorrents.isEmpty() -> Box(
             modifier = Modifier
@@ -273,7 +290,10 @@ private fun TorrentsHub(
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(
-                    onClick = { vm.loadHomeTorrents(reset = true) },
+                    onClick = {
+                        view.tickHaptic()
+                        vm.loadHomeTorrents(reset = true)
+                    },
                     enabled = !state.homeLoading,
                 ) { Text("Retry") }
             }
@@ -288,18 +308,25 @@ private fun TorrentsHub(
                 top = headerHeight + 4.dp,
                 bottom = 4.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "Page ${state.homePage} · ${state.homeTorrents.size} shown",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Surface(
+                        shape = TbdPillShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Text(
+                            text = "Page ${state.homePage} · ${state.homeTorrents.size} shown",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     if (state.homeLoading) {
                         ExpressiveLoader(size = 18.dp)
@@ -326,7 +353,10 @@ private fun TorrentsHub(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(
-                        onClick = { vm.loadHomeTorrents(reset = false) },
+                        onClick = {
+                            view.tickHaptic()
+                            vm.loadHomeTorrents(reset = false)
+                        },
                         enabled = state.homeHasNext && !state.homeLoading,
                     ) {
                         Text(if (state.homeHasNext) "Load next page" else "End of list")

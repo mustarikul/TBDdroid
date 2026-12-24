@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,36 +87,43 @@ fun MediaCard(
     modifier: Modifier = Modifier,
 ) {
     Card(
-        modifier
+        modifier = modifier
             .fillMaxWidth()
             .bouncyClickable(onClick = onClick),
+        shape = TbdInnerShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp, pressedElevation = 1.dp),
     ) {
-        Row(Modifier.padding(10.dp)) {
+        Row(Modifier.padding(12.dp)) {
             PosterImage(
                 url = item.posterUrl,
                 modifier = Modifier
-                    .width(82.dp)
+                    .width(86.dp)
                     .aspectRatio(2f / 3f)
-                    .clip(RoundedCornerShape(10.dp)),
+                    .clip(RoundedCornerShape(18.dp)),
                 contentDescription = item.title,
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = listOfNotNull(
                         item.title.takeIf { it.isNotBlank() },
                         item.year.takeIf { it.isNotBlank() }?.let { "($it)" },
                     ).joinToString(" "),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (item.rating.isNotBlank()) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(5.dp))
                     Badge(
                         text = "IMDb ${item.rating}",
                         container = MaterialTheme.colorScheme.tertiaryContainer,
+                        content = MaterialTheme.colorScheme.onTertiaryContainer,
                     )
                 }
                 val meta = listOf(item.genres, item.language).filter { it.isNotBlank() }
@@ -149,6 +158,7 @@ fun MediaCard(
 fun DiscoverSection(state: UiState, vm: MainViewModel) {
     val kind = state.mediaKind
     val label = if (kind == Tbd.MediaKind.MOVIE) "Movies" else "TV"
+    val view = LocalView.current
     var showFilters by remember(kind) { mutableStateOf(false) }
 
     Column(Modifier.fillMaxSize()) {
@@ -160,7 +170,10 @@ fun DiscoverSection(state: UiState, vm: MainViewModel) {
             items(Tbd.MediaModule.values().toList()) { module ->
                 FilterChip(
                     selected = state.mediaModule == module,
-                    onClick = { vm.setMediaModule(module) },
+                    onClick = {
+                        view.toggleHaptic()
+                        vm.setMediaModule(module)
+                    },
                     label = {
                         Text(
                             when (module) {
@@ -180,10 +193,25 @@ fun DiscoverSection(state: UiState, vm: MainViewModel) {
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = { vm.openWatchlists(kind) }) { Text("$label Watchlists") }
-            TextButton(onClick = { vm.openFeatured(false) }) { Text("Featured") }
+            TextButton(
+                onClick = {
+                    view.tickHaptic()
+                    vm.openWatchlists(kind)
+                },
+            ) { Text("$label Watchlists") }
+            TextButton(
+                onClick = {
+                    view.tickHaptic()
+                    vm.openFeatured(false)
+                },
+            ) { Text("Featured") }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = { showFilters = !showFilters }) {
+            TextButton(
+                onClick = {
+                    view.tickHaptic()
+                    showFilters = !showFilters
+                },
+            ) {
                 Text(if (showFilters) "Hide filters" else "Filters")
             }
         }
@@ -212,7 +240,10 @@ fun DiscoverSection(state: UiState, vm: MainViewModel) {
                 )
                 Spacer(Modifier.height(12.dp))
                 OutlinedButton(
-                    onClick = { vm.loadMedia(reset = true) },
+                    onClick = {
+                        view.tickHaptic()
+                        vm.loadMedia(reset = true)
+                    },
                     enabled = !state.mediaLoading,
                 ) { Text("Retry") }
             }
@@ -228,15 +259,22 @@ fun DiscoverSection(state: UiState, vm: MainViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = listOfNotNull(
-                                state.mediaTitle.takeIf { it.isNotBlank() },
-                                "page ${state.mediaPage}",
-                                "${state.mediaItems.size} titles",
-                            ).joinToString(" · "),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Surface(
+                            shape = TbdPillShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ) {
+                            Text(
+                                text = listOfNotNull(
+                                    state.mediaTitle.takeIf { it.isNotBlank() },
+                                    "page ${state.mediaPage}",
+                                    "${state.mediaItems.size} titles",
+                                ).joinToString(" · "),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                         Spacer(Modifier.weight(1f))
                         if (state.mediaLoading) ExpressiveLoader(size = 18.dp)
                     }
@@ -255,7 +293,10 @@ fun DiscoverSection(state: UiState, vm: MainViewModel) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         TextButton(
-                            onClick = { vm.loadMedia(reset = false) },
+                            onClick = {
+                                view.tickHaptic()
+                                vm.loadMedia(reset = false)
+                            },
                             enabled = state.mediaHasNext && !state.mediaLoading,
                         ) {
                             Text(if (state.mediaHasNext) "Load next page" else "End of list")
@@ -438,6 +479,7 @@ fun MediaDetailScreen(detail: MediaDetail?, state: UiState, vm: MainViewModel) {
 @Composable
 private fun MediaDetailContent(detail: MediaDetail, state: UiState, vm: MainViewModel) {
     val uri = LocalUriHandler.current
+    val view = LocalView.current
     var slot = 0
     fun nextSlot(): Int = slot++
 
@@ -448,57 +490,75 @@ private fun MediaDetailContent(detail: MediaDetail, state: UiState, vm: MainView
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "hero") {
-            Row(Modifier.staggeredAppear(nextSlot())) {
-                if (detail.posterUrl.isNotBlank()) {
-                    PosterImage(
-                        url = detail.posterUrl,
-                        modifier = Modifier
-                            .width(116.dp)
-                            .aspectRatio(2f / 3f)
-                            .clip(RoundedCornerShape(12.dp)),
-                        contentDescription = detail.title,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = listOfNotNull(
-                            detail.title.takeIf { it.isNotBlank() },
-                            detail.year.takeIf { it.isNotBlank() }?.let { "($it)" },
-                        ).joinToString(" "),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    if (detail.genres.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = detail.genres,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredAppear(nextSlot()),
+                shape = TbdHeroShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 1.dp,
+            ) {
+                Row(Modifier.fillMaxWidth().padding(14.dp)) {
+                    if (detail.posterUrl.isNotBlank()) {
+                        PosterImage(
+                            url = detail.posterUrl,
+                            modifier = Modifier
+                                .width(112.dp)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(22.dp)),
+                            contentDescription = detail.title,
                         )
+                        Spacer(Modifier.width(14.dp))
                     }
-                    if (detail.language.isNotBlank()) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = detail.language,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = listOfNotNull(
+                                detail.title.takeIf { it.isNotBlank() },
+                                detail.year.takeIf { it.isNotBlank() }?.let { "($it)" },
+                            ).joinToString(" "),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
                         )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    if (detail.trailerUrl.isNotBlank()) {
-                        androidx.compose.material3.Button(
-                            onClick = { runCatching { uri.openUri(detail.trailerUrl) } },
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Play trailer")
+                        if (detail.genres.isNotBlank()) {
+                            Spacer(Modifier.height(5.dp))
+                            Text(
+                                text = detail.genres,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
-                        Spacer(Modifier.height(6.dp))
-                    }
-                    if (detail.imdbUrl.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = { runCatching { uri.openUri(detail.imdbUrl) } },
-                        ) { Text("Open on IMDb") }
+                        if (detail.language.isNotBlank()) {
+                            Text(
+                                text = detail.language,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        if (detail.trailerUrl.isNotBlank()) {
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    view.tickHaptic()
+                                    runCatching { uri.openUri(detail.trailerUrl) }
+                                },
+                                shape = TbdPillShape,
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Play trailer")
+                            }
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        if (detail.imdbUrl.isNotBlank()) {
+                            OutlinedButton(
+                                onClick = {
+                                    view.tickHaptic()
+                                    runCatching { uri.openUri(detail.imdbUrl) }
+                                },
+                                shape = TbdPillShape,
+                            ) { Text("Open on IMDb") }
+                        }
                     }
                 }
             }
@@ -930,17 +990,25 @@ private fun MediaTorrentCard(
 
 @Composable
 private fun MediaDetailCard(title: String, slot: Int, content: @Composable () -> Unit) {
-    Card(Modifier.staggeredAppear(slot)) {
+    Card(
+        modifier = Modifier.staggeredAppear(slot),
+        shape = TbdInnerShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary,
             )
             content()

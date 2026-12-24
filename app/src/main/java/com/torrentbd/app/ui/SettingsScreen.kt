@@ -1,7 +1,11 @@
 package com.torrentbd.app.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,12 +17,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessAuto
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -36,8 +49,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +77,7 @@ import kotlin.math.roundToInt
 fun SettingsScreen(state: UiState, vm: MainViewModel) {
     val context = LocalContext.current
     val uri = LocalUriHandler.current
+    val view = LocalView.current
     val tabLabels = listOf(
         R.string.nav_exclusives,
         R.string.nav_torrents,
@@ -82,11 +99,19 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        TbdHeroHeader(
+            title = stringResource(R.string.nav_settings),
+            icon = Icons.Default.Settings,
+            badge = "v${BuildConfig.VERSION_NAME}",
+            modifier = Modifier.staggeredAppear(0),
+        )
+
         // ------------------------------------------------------------ Appearance
-        SettingsCard(Modifier.staggeredAppear(0)) {
+        SettingsCard(Modifier.staggeredAppear(1)) {
             SettingsHeading(
                 title = stringResource(R.string.settings_appearance),
                 description = stringResource(R.string.settings_appearance_desc),
+                icon = Icons.Default.Palette,
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -101,7 +126,10 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 ThemeMode.entries.forEach { mode ->
                     FilterChip(
                         selected = state.themeMode == mode,
-                        onClick = { vm.setThemeMode(mode) },
+                        onClick = {
+                            view.toggleHaptic()
+                            vm.setThemeMode(mode)
+                        },
                         leadingIcon = {
                             Icon(
                                 imageVector = when (mode) {
@@ -156,7 +184,10 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 AppLanguage.entries.forEach { language ->
                     FilterChip(
                         selected = state.language == language,
-                        onClick = { pickLanguage(language) },
+                        onClick = {
+                            view.toggleHaptic()
+                            pickLanguage(language)
+                        },
                         label = {
                             Text(
                                 when (language) {
@@ -200,6 +231,7 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 Slider(
                     value = fontScale,
                     onValueChange = { fontScale = it },
+                    onValueChangeFinished = { view.detentHaptic() },
                     valueRange = 0.85f..1.35f,
                     steps = 9,
                     modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
@@ -216,17 +248,23 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { fontScale = 1f }) {
+                TextButton(
+                    onClick = {
+                        view.tickHaptic()
+                        fontScale = 1f
+                    },
+                ) {
                     Text(stringResource(R.string.settings_reset))
                 }
             }
         }
 
         // ------------------------------------------------------------ Behaviour
-        SettingsCard(Modifier.staggeredAppear(1)) {
+        SettingsCard(Modifier.staggeredAppear(2)) {
             SettingsHeading(
                 title = stringResource(R.string.settings_behaviour),
                 description = null,
+                icon = Icons.Default.Tune,
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -247,7 +285,10 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 tabLabels.forEachIndexed { index, labelRes ->
                     FilterChip(
                         selected = state.startTab == index,
-                        onClick = { vm.setStartTab(index) },
+                        onClick = {
+                            view.toggleHaptic()
+                            vm.setStartTab(index)
+                        },
                         label = { Text(stringResource(labelRes)) },
                     )
                 }
@@ -271,7 +312,10 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 Tbd.SearchScope.entries.forEach { scope ->
                     FilterChip(
                         selected = state.searchScope == scope,
-                        onClick = { vm.setDefaultSearchScope(scope) },
+                        onClick = {
+                            view.toggleHaptic()
+                            vm.setDefaultSearchScope(scope)
+                        },
                         label = { Text(scope.label) },
                     )
                 }
@@ -308,17 +352,23 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                     )
                 }
                 Spacer(Modifier.width(10.dp))
-                OutlinedButton(onClick = vm::openMyDownloads) {
+                OutlinedButton(
+                    onClick = {
+                        view.tickHaptic()
+                        vm.openMyDownloads()
+                    },
+                ) {
                     Text(stringResource(R.string.settings_open))
                 }
             }
         }
 
         // ------------------------------------------------------------ Privacy & security
-        SettingsCard(Modifier.staggeredAppear(2)) {
+        SettingsCard(Modifier.staggeredAppear(3)) {
             SettingsHeading(
                 title = stringResource(R.string.settings_privacy),
                 description = stringResource(R.string.settings_privacy_desc),
+                icon = Icons.Default.Lock,
             )
             Spacer(Modifier.height(8.dp))
             SwitchSettingRow(
@@ -340,7 +390,12 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = vm::clearCache) {
+            OutlinedButton(
+                onClick = {
+                    view.tickHaptic()
+                    vm.clearCache()
+                },
+            ) {
                 Text(
                     stringResource(
                         R.string.settings_clear_cache_button,
@@ -361,7 +416,12 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = vm::clearLocalData) {
+            OutlinedButton(
+                onClick = {
+                    view.longPressHaptic()
+                    vm.clearLocalData()
+                },
+            ) {
                 Text(stringResource(R.string.settings_clear_local_button))
             }
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
@@ -377,21 +437,30 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(10.dp))
-            OutlinedButton(onClick = vm::signOut) {
+            OutlinedButton(
+                onClick = {
+                    view.longPressHaptic()
+                    vm.signOut()
+                },
+            ) {
                 Text(stringResource(R.string.settings_sign_out))
             }
         }
 
         // ------------------------------------------------------------ Updates
-        SettingsCard(Modifier.staggeredAppear(3)) {
+        SettingsCard(Modifier.staggeredAppear(4)) {
             SettingsHeading(
                 title = stringResource(R.string.settings_updates),
                 description = stringResource(R.string.settings_updates_desc),
+                icon = Icons.Default.Refresh,
             )
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(
-                    onClick = vm::checkForUpdates,
+                    onClick = {
+                        view.confirmHaptic()
+                        vm.checkForUpdates()
+                    },
                     enabled = !state.updateChecking,
                 ) {
                     if (state.updateChecking) {
@@ -417,14 +486,18 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
         }
 
         // ------------------------------------------------------------ About
-        SettingsCard(Modifier.staggeredAppear(4)) {
+        SettingsCard(Modifier.staggeredAppear(5)) {
             SettingsHeading(
                 title = stringResource(R.string.settings_about),
                 description = stringResource(R.string.settings_about_desc, BuildConfig.VERSION_NAME),
+                icon = Icons.Default.Info,
             )
             Spacer(Modifier.height(8.dp))
             TextButton(
-                onClick = { runCatching { uri.openUri("https://github.com/mustarikul/TBDdroid") } },
+                onClick = {
+                    view.tickHaptic()
+                    runCatching { uri.openUri("https://github.com/mustarikul/TBDdroid") }
+                },
             ) {
                 Text(stringResource(R.string.settings_source))
             }
@@ -442,10 +515,11 @@ fun SettingsScreen(state: UiState, vm: MainViewModel) {
             )
         }
 
-        SettingsCard(Modifier.staggeredAppear(5)) {
+        SettingsCard(Modifier.staggeredAppear(6)) {
             SettingsHeading(
                 title = stringResource(R.string.settings_site),
                 description = stringResource(R.string.settings_site_desc),
+                icon = Icons.Default.Public,
             )
             Spacer(Modifier.height(6.dp))
             Text(Tbd.BASE, style = MaterialTheme.typography.bodySmall)
@@ -466,26 +540,63 @@ private fun SettingsCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(modifier.fillMaxWidth()) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = TbdInnerShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+        ),
+    ) {
         Column(Modifier.padding(16.dp), content = content)
     }
 }
 
 @Composable
-private fun SettingsHeading(title: String, description: String?) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.semantics { heading() },
-    )
-    if (!description.isNullOrBlank()) {
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+private fun SettingsHeading(
+    title: String,
+    description: String?,
+    icon: ImageVector? = null,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (icon != null) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (!description.isNullOrBlank()) {
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 
@@ -496,6 +607,7 @@ private fun SwitchSettingRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val view = LocalView.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -519,7 +631,10 @@ private fun SwitchSettingRow(
         Spacer(Modifier.width(10.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = { value ->
+                view.toggleHaptic()
+                onCheckedChange(value)
+            },
         )
     }
 }

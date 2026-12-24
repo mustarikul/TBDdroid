@@ -1,5 +1,6 @@
 package com.torrentbd.app.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -18,11 +20,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -41,7 +45,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +59,7 @@ import com.torrentbd.app.ForumSection
 import com.torrentbd.app.ForumTopicPage
 import com.torrentbd.app.ForumTopicSummary
 import com.torrentbd.app.MainViewModel
+import com.torrentbd.app.R
 import com.torrentbd.app.Tbd
 import com.torrentbd.app.UiState
 
@@ -59,6 +67,7 @@ import com.torrentbd.app.UiState
 @Composable
 fun ForumsScreen(state: UiState, vm: MainViewModel) {
     val forums = state.forums
+    val view = LocalView.current
     when {
         forums == null && state.forumsLoading -> {
             LoadingScreen("Loading forums…")
@@ -76,7 +85,12 @@ fun ForumsScreen(state: UiState, vm: MainViewModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(12.dp))
-                OutlinedButton(onClick = { vm.loadForums(force = true) }) { Text("Retry") }
+                OutlinedButton(
+                    onClick = {
+                        view.tickHaptic()
+                        vm.loadForums(force = true)
+                    },
+                ) { Text("Retry") }
             }
         }
 
@@ -87,6 +101,13 @@ fun ForumsScreen(state: UiState, vm: MainViewModel) {
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                item {
+                    TbdHeroHeader(
+                        title = stringResource(R.string.nav_forums),
+                        icon = Icons.Default.Forum,
+                        modifier = Modifier.staggeredAppear(0),
+                    )
+                }
                 if (forums.latest.isNotEmpty()) {
                     item {
                         ForumCard(title = "Latest Forum Topics") {
@@ -131,7 +152,12 @@ fun ForumsScreen(state: UiState, vm: MainViewModel) {
                         modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                         horizontalArrangement = Arrangement.Center,
                     ) {
-                        TextButton(onClick = { vm.loadForums(force = true) }) {
+                        TextButton(
+                            onClick = {
+                                view.tickHaptic()
+                                vm.loadForums(force = true)
+                            },
+                        ) {
                             Text(if (state.forumsLoading) "Refreshing…" else "Refresh forums")
                         }
                     }
@@ -697,17 +723,36 @@ fun ForumTopicScreen(
 private fun ForumCard(title: String, content: @Composable () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = TbdInnerShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
     ) {
         Column(Modifier.fillMaxWidth()) {
-            Text(
-                text = title,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            HorizontalDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(4.dp)
+                        .height(18.dp)
+                        .clip(TbdPillShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+                Spacer(Modifier.width(9.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
             content()
         }
     }

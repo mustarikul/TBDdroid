@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.Dialog
@@ -118,6 +121,7 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
     var slot = 0
     fun nextSlot(): Int = slot++
     val uri = LocalUriHandler.current
+    val view = LocalView.current
     var viewerIndex by remember { mutableStateOf<Int?>(null) }
     var visibleComments by remember(detail.id) { mutableStateOf(4) }
 
@@ -128,59 +132,78 @@ private fun TorrentDetailContent(detail: TorrentDetail, state: UiState, vm: Main
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item(key = "hero") {
-            Row(Modifier.staggeredAppear(nextSlot())) {
-                if (detail.posterUrl.isNotBlank()) {
-                    PosterImage(
-                        url = detail.posterUrl,
-                        modifier = Modifier
-                            .width(104.dp)
-                            .aspectRatio(2f / 3f)
-                            .clip(RoundedCornerShape(12.dp)),
-                        contentDescription = detail.title,
-                    )
-                    Spacer(Modifier.width(12.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = detail.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 5,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                    if (state.torrentDetailOffline) {
-                        Spacer(Modifier.height(6.dp))
-                        OfflineChip()
-                    }
-                    if (detail.imdbRating.isNotBlank()) {
-                        Spacer(Modifier.height(8.dp))
-                        ImdbRatingBadge(
-                            rating = detail.imdbRating,
-                            url = detail.imdbUrl,
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .staggeredAppear(nextSlot()),
+                shape = TbdHeroShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 1.dp,
+            ) {
+                Row(Modifier.fillMaxWidth().padding(14.dp)) {
+                    if (detail.posterUrl.isNotBlank()) {
+                        PosterImage(
+                            url = detail.posterUrl,
+                            modifier = Modifier
+                                .width(108.dp)
+                                .aspectRatio(2f / 3f)
+                                .clip(RoundedCornerShape(22.dp)),
+                            contentDescription = detail.title,
                         )
+                        Spacer(Modifier.width(14.dp))
                     }
-                    Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = { vm.download(detail.downloadId, detail.title) },
-                        enabled = !state.busy,
-                    ) {
-                        if (downloading) {
-                            ExpressiveLoader(size = 16.dp, color = LocalContentColor.current)
-                        } else {
-                            Icon(Icons.Default.Download, contentDescription = null)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = detail.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 5,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        if (state.torrentDetailOffline) {
+                            Spacer(Modifier.height(6.dp))
+                            OfflineChip()
                         }
-                        Spacer(Modifier.width(8.dp))
-                        Text(if (downloading) "Working…" else "Download .torrent")
-                    }
-                    if (detail.trailerUrl.isNotBlank()) {
-                        Spacer(Modifier.height(6.dp))
-                        OutlinedButton(
-                            onClick = { runCatching { uri.openUri(detail.trailerUrl) } },
+                        if (detail.imdbRating.isNotBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            ImdbRatingBadge(
+                                rating = detail.imdbRating,
+                                url = detail.imdbUrl,
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = {
+                                view.confirmHaptic()
+                                vm.download(detail.downloadId, detail.title)
+                            },
+                            enabled = !state.busy,
+                            shape = TbdPillShape,
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Play trailer")
+                            if (downloading) {
+                                ExpressiveLoader(size = 16.dp, color = LocalContentColor.current)
+                            } else {
+                                Icon(Icons.Default.Download, contentDescription = null)
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (downloading) "Working…" else "Download .torrent")
+                        }
+                        if (detail.trailerUrl.isNotBlank()) {
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    view.tickHaptic()
+                                    runCatching { uri.openUri(detail.trailerUrl) }
+                                },
+                                shape = TbdPillShape,
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Play trailer")
+                            }
                         }
                     }
                 }
@@ -685,13 +708,15 @@ private fun ScreenshotImage(
 @Composable
 private fun ImdbRatingBadge(rating: String, url: String) {
     val uri = LocalUriHandler.current
+    val view = LocalView.current
     Surface(
-        shape = RoundedCornerShape(50),
+        shape = TbdPillShape,
         color = MaterialTheme.colorScheme.tertiaryContainer,
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         modifier = Modifier
-            .clip(RoundedCornerShape(50))
+            .clip(TbdPillShape)
             .clickable(enabled = url.isNotBlank()) {
+                view.tickHaptic()
                 runCatching { uri.openUri(url) }
             },
     ) {
@@ -721,11 +746,19 @@ private fun DetailCard(
     action: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    Card(Modifier.staggeredAppear(slot)) {
+    Card(
+        modifier = Modifier.staggeredAppear(slot),
+        shape = TbdInnerShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Row(
@@ -736,7 +769,7 @@ private fun DetailCard(
                     text = title,
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 action?.invoke()

@@ -1,8 +1,14 @@
 package com.torrentbd.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -22,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -35,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +59,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,6 +73,8 @@ import com.torrentbd.app.UiState
 fun BrowseScreen(state: UiState, vm: MainViewModel) {
     val scope = state.searchScope
     val uri = LocalUriHandler.current
+    val reduced = rememberReducedMotion()
+    val view = LocalView.current
     var showFilters by remember { mutableStateOf(false) }
     val listState = rememberScrollToTopListState()
     val activeChips = activeFilterChips(state.searchFilters, scope)
@@ -107,10 +119,25 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    Surface(
+                        shape = TbdHeroShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(84.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(38.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
                     Text(
-                        if (state.searched) "Nothing found. Try a different search or filter."
+                        text = if (state.searched) "Nothing found. Try a different search or filter."
                         else "Search ${scope.label.lowercase()} or pick a filter.",
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -244,14 +271,30 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 TextButton(
-                                    onClick = vm::jumpToFirstPage,
+                                    onClick = {
+                                        view.tickHaptic()
+                                        vm.jumpToFirstPage()
+                                    },
                                     enabled = state.page > 1 && !state.busy,
                                 ) { Text("First page") }
-                                Spacer(Modifier.width(12.dp))
-                                Text("Page ${state.page}", style = MaterialTheme.typography.labelLarge)
-                                Spacer(Modifier.width(12.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Surface(
+                                    shape = TbdPillShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                ) {
+                                    Text(
+                                        text = "Page ${state.page}",
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                        style = MaterialTheme.typography.labelLarge,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
                                 TextButton(
-                                    onClick = vm::nextPage,
+                                    onClick = {
+                                        view.tickHaptic()
+                                        vm.nextPage()
+                                    },
                                     enabled = state.hasNext && !state.busy,
                                 ) { Text("Next") }
                             }
@@ -278,7 +321,10 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                 items(Tbd.SearchScope.values().toList()) { item ->
                     FilterChip(
                         selected = scope == item,
-                        onClick = { vm.setSearchScope(item) },
+                        onClick = {
+                            view.toggleHaptic()
+                            vm.setSearchScope(item)
+                        },
                         label = { Text(item.label) },
                     )
                 }
@@ -300,6 +346,7 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                     )
                 },
                 singleLine = true,
+                shape = RoundedCornerShape(24.dp),
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (state.busy) {
@@ -307,11 +354,21 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                     } else {
                         Row {
                             if (state.query.isNotEmpty()) {
-                                IconButton(onClick = { vm.setQuery("") }) {
+                                IconButton(
+                                    onClick = {
+                                        view.tickHaptic()
+                                        vm.setQuery("")
+                                    },
+                                ) {
                                     Icon(Icons.Default.Clear, contentDescription = "Clear search")
                                 }
                             }
-                            IconButton(onClick = { vm.search(reset = true) }) {
+                            IconButton(
+                                onClick = {
+                                    view.confirmHaptic()
+                                    vm.search(reset = true)
+                                },
+                            ) {
                                 Icon(Icons.Default.Search, contentDescription = "Search")
                             }
                         }
@@ -326,24 +383,57 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = { showFilters = !showFilters }) {
+                TextButton(
+                    onClick = {
+                        view.tickHaptic()
+                        showFilters = !showFilters
+                    },
+                ) {
                     Text(if (showFilters) "Hide filters" else "Filters" + if (filterCount > 0) " ($filterCount)" else "")
                 }
                 if (filterCount > 0) {
-                    TextButton(onClick = vm::clearSearchFilters) { Text("Clear all") }
+                    TextButton(
+                        onClick = {
+                            view.tickHaptic()
+                            vm.clearSearchFilters()
+                        },
+                    ) { Text("Clear all") }
                 }
                 Spacer(Modifier.weight(1f))
                 if (state.query.isNotBlank() && scope == Tbd.SearchScope.TORRENTS) {
-                    TextButton(onClick = { vm.search(reset = true) }) { Text("Refresh") }
+                    TextButton(
+                        onClick = {
+                            view.confirmHaptic()
+                            vm.search(reset = true)
+                        },
+                    ) { Text("Refresh") }
                 }
             }
 
-            if (showFilters) {
-                SearchFilterPanel(
-                    scope = scope,
-                    initial = state.searchFilters,
-                    onApply = vm::updateSearchFilters,
-                )
+            AnimatedVisibility(
+                visible = showFilters,
+                enter = expandVertically(
+                    animationSpec = if (reduced) snap() else TbdMotion.standardSpatial(),
+                ) + fadeIn(tween(if (reduced) 0 else TbdMotion.DEFAULT_MS)),
+                exit = shrinkVertically(
+                    animationSpec = if (reduced) snap() else TbdMotion.standardSpatial(),
+                ) + fadeOut(tween(if (reduced) 0 else TbdMotion.FAST_MS)),
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    tonalElevation = 1.dp,
+                ) {
+                    SearchFilterPanel(
+                        scope = scope,
+                        initial = state.searchFilters,
+                        onApply = vm::updateSearchFilters,
+                    )
+                }
             }
 
             if (activeChips.isNotEmpty()) {
@@ -372,7 +462,12 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.width(8.dp))
-                    TextButton(onClick = vm::clearSearchHistory) { Text("Clear history") }
+                    TextButton(
+                        onClick = {
+                            view.tickHaptic()
+                            vm.clearSearchHistory()
+                        },
+                    ) { Text("Clear history") }
                 }
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 12.dp),
@@ -381,7 +476,10 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                     items(state.searchHistory) { history ->
                         FilterChip(
                             selected = false,
-                            onClick = { vm.applySearchHistory(history) },
+                            onClick = {
+                                view.tickHaptic()
+                                vm.applySearchHistory(history)
+                            },
                             label = { Text(history) },
                         )
                     }
@@ -394,14 +492,21 @@ fun BrowseScreen(state: UiState, vm: MainViewModel) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        buildString {
-                            append(state.total?.let { "$it results" } ?: "$resultCount results")
-                            append(" · page ${state.page}")
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Surface(
+                        shape = TbdPillShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Text(
+                            text = buildString {
+                                append(state.total?.let { "$it results" } ?: "$resultCount results")
+                                append(" · page ${state.page}")
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                     Spacer(Modifier.weight(1f))
                     if (state.busy) ExpressiveLoader(size = 16.dp)
                 }
@@ -486,6 +591,7 @@ private fun SearchFilterPanel(
     initial: SearchFilters,
     onApply: (SearchFilters) -> Unit,
 ) {
+    val view = LocalView.current
     var special by remember(initial, scope) { mutableStateOf(initial.special) }
     var categories by remember(initial) { mutableStateOf(initial.categories) }
     var sort by remember(initial) { mutableStateOf(initial.sort.ifBlank { "time" }) }
@@ -662,6 +768,7 @@ private fun SearchFilterPanel(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
+                    view.tickHaptic()
                     onApply(SearchFilters())
                     special = ""
                     categories = emptySet()
@@ -679,6 +786,7 @@ private fun SearchFilterPanel(
             ) { Text("Reset") }
             androidx.compose.material3.Button(
                 onClick = {
+                    view.confirmHaptic()
                     onApply(
                         SearchFilters(
                             special = special.ifBlank {
